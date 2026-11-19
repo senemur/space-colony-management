@@ -499,13 +499,13 @@ Frontend/src/
 
 ### Sprint 10 — Polish & Testing
 
-* [ ] Dashboard improvements
-* [ ] Validation
-* [ ] Error handling
-* [ ] Logging
-* [ ] Unit tests
-* [ ] Integration tests
-* [ ] Performance improvements
+* [x] Dashboard improvements
+* [x] Validation
+* [x] Error handling
+* [x] Logging
+* [x] Unit tests
+* [x] Integration tests
+* [x] Performance improvements
 
 ---
 
@@ -530,8 +530,8 @@ The project should remain understandable while gradually becoming more complex.
 
 ## 🚧 Current Status
 
-**Sprint 9 — Completed**
+**Sprint 10 — Completed**
 
 Exploration missions system implemented across backend and frontend (mission dispatch, resource costs, Sol duration tracking, risk/reward outcome calculation, exploration history log).
 
-**Next: Sprint 10 — Polish & Testing**
+**Sprint 10 tamamlandı: Validation, Logging, Error Handling, Unit & Integration Tests (48/48 test), Dashboard Skeleton & Toast Sistemi aktif.**

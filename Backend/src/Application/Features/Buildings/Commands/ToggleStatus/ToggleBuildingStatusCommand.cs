@@ -1,40 +1,39 @@
-using Application.Features.Buildings.Commands.ToggleStatus;
+namespace Application.Features.Buildings.Commands.ToggleStatus;
+
 using Application.Features.Buildings.Rules;
 using Application.Services.Repositories;
 using AutoMapper;
 using Domain.Entities;
 using MediatR;
 
-namespace Backend.Application.Features.Buildings.Commands.ToggleStatus
+public class ToggleBuildingStatusCommand : IRequest<ToggleBuildingStatusResponse>
 {
-    public class ToggleBuildingStatusCommand : IRequest<ToggleBuildingStatusResponse>
+    public int Id { get; set; }
+
+    public class ToggleBuildingStatusCommandHandler(
+        IBuildingRepository buildingRepository,
+        IMapper mapper,
+        BuildingBusinessRules buildingBusinessRules
+    ) : IRequestHandler<ToggleBuildingStatusCommand, ToggleBuildingStatusResponse>
     {
-        public int Id { get; set; }
-
-        public class ToggleBuildingStatusCommandHandler(
-            IBuildingRepository buildingRepository,
-            IMapper mapper,
-            BuildingBusinessRules buildingBusinessRules
-        ) : IRequestHandler<ToggleBuildingStatusCommand, ToggleBuildingStatusResponse>
+        public async Task<ToggleBuildingStatusResponse> Handle(
+            ToggleBuildingStatusCommand request,
+            CancellationToken cancellationToken
+        )
         {
-            public async Task<ToggleBuildingStatusResponse> Handle(
-                ToggleBuildingStatusCommand request,
-                CancellationToken cancellationToken
-            )
-            {
-                Building? building = await buildingRepository.GetAsync(
-                    predicate: b => b.Id == request.Id,
-                    cancellationToken: cancellationToken
-                );
+            Building? building = await buildingRepository.GetAsync(
+                predicate: b => b.Id == request.Id,
+                cancellationToken: cancellationToken
+            );
 
-                await buildingBusinessRules.BuildingShouldExistWhenSelected(building);
+            await buildingBusinessRules.BuildingShouldExistWhenSelected(building);
 
-                Building existingBuilding = building!;
-                existingBuilding.IsActive = !existingBuilding.IsActive;
-                await buildingRepository.UpdateAsync(existingBuilding, cancellationToken);
+            building!.IsActive = !building.IsActive;
 
-                return mapper.Map<ToggleBuildingStatusResponse>(existingBuilding);
-            }
+            await buildingRepository.UpdateAsync(building);
+
+            ToggleBuildingStatusResponse response = mapper.Map<ToggleBuildingStatusResponse>(building);
+            return response;
         }
     }
 }

@@ -2,11 +2,12 @@ namespace Application.Features.Research.Commands.StartResearch;
 
 using Application.Features.Research.Rules;
 using Application.Services.Repositories;
+using Core.Application.Pipelines.Logging;
 using Domain.Entities;
 using Domain.Enums;
 using MediatR;
 
-public class StartResearchCommand : IRequest<StartResearchResponse>
+public class StartResearchCommand : IRequest<StartResearchResponse>, ILoggableRequest
 {
     public int ColonyId { get; set; } = 1;
     public int TechnologyId { get; set; }

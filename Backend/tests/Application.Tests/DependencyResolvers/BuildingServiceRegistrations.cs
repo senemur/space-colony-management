@@ -1,6 +1,7 @@
 namespace Application.Tests.DependencyResolvers;
 
 using Application.Features.Buildings.Commands.Create;
+using Application.Features.Buildings.Commands.ToggleStatus;
 using Application.Features.Buildings.Commands.Upgrade;
 using Application.Features.Buildings.Queries.GetListByColonyId;
 using Application.Tests.Mocks.FakeDatas;
@@ -13,6 +14,7 @@ public static class BuildingServiceRegistrations
         services.AddTransient<BuildingFakeData>();
         services.AddTransient<CreateBuildingCommand>();
         services.AddTransient<UpgradeBuildingCommand>();
+        services.AddTransient<ToggleBuildingStatusCommand>();
         services.AddTransient<GetListByColonyIdBuildingQuery>();
     }
 }

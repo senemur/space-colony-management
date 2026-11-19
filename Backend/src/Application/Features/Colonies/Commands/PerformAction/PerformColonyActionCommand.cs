@@ -2,11 +2,12 @@ namespace Application.Features.Colonies.Commands.PerformAction;
 
 using Application.Features.Colonies.Rules;
 using Application.Services.Repositories;
+using Core.Application.Pipelines.Logging;
 using Domain.Entities;
 using Domain.Enums;
 using MediatR;
 
-public class PerformColonyActionCommand : IRequest<PerformColonyActionResponse>
+public class PerformColonyActionCommand : IRequest<PerformColonyActionResponse>, ILoggableRequest
 {
     public int ColonyId { get; set; } = 1;
     public string ActionType { get; set; } = string.Empty;

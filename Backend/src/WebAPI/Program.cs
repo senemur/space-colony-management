@@ -1,8 +1,16 @@
 using Application;
+using Core.CrossCuttingConcerns.Exception.WebApi.Extensions;
+using Core.CrossCuttingConcerns.Logging.Configurations;
+using Core.CrossCuttingConcerns.Logging.Serilog.File;
 using Persistence;
 using Persistence.Contexts;
+using ICustomLogger = Core.CrossCuttingConcerns.Logging.Abstraction.ILogger;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// HTTP Context & Structured Logging (Serilog Console + Rolling File Sink)
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<ICustomLogger>(sp => new SerilogFileLogger(new FileLogConfiguration("/logs/scm-log-")));
 
 // Controller ve API Desteği
 builder.Services.AddControllers();
@@ -43,10 +51,11 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
-
+// Global Exception Handling Middleware (RFC 7807 ProblemDetails & Serilog logging)
 app.UseCors();
+app.ConfigureCustomExceptionMiddleware();
 
+app.UseHttpsRedirection();
 app.UseAuthorization();
 
 app.MapControllers();

@@ -4,10 +4,11 @@ using Application.Features.Colonies.Rules;
 using Application.Features.Exploration.Queries.GetMissionsByColonyId;
 using Application.Features.Exploration.Rules;
 using Application.Services.Repositories;
+using Core.Application.Pipelines.Logging;
 using Domain.Enums;
 using MediatR;
 
-public class StartMissionCommand : IRequest<ExplorationMissionDto>
+public class StartMissionCommand : IRequest<ExplorationMissionDto>, ILoggableRequest
 {
     public int ColonyId { get; set; } = 1;
     public int MissionId { get; set; }

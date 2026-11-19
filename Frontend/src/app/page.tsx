@@ -29,6 +29,9 @@ import { useActiveColony } from '@/features/colony/context/ColonyContext';
 import { useBuildings } from '@/features/buildings/api/buildingsApi';
 import { BuildingType } from '@/features/buildings/types';
 import { useColonists } from '@/features/colonists/api/colonistsApi';
+import { useNextSol } from '@/features/colony/api/colonyApi';
+import DashboardSkeleton from '@/features/colony/components/DashboardSkeleton';
+import { useToast } from '@/shared/providers/ToastProvider';
 
 const MarsGlobeScene = dynamic(() => import('@/features/colony/components/MarsGlobeScene'), {
   ssr: false,
@@ -52,9 +55,16 @@ export default function DashboardHomePage() {
     refetch,
   } = useActiveColony();
 
+  const { success, info } = useToast();
+  const nextSolMutation = useNextSol(activeColonyId);
+
   // Seçili koloninin gerçek binalarını ve mürettebatını çekiyoruz
   const { data: buildings } = useBuildings(activeColonyId);
   const { data: colonists } = useColonists(activeColonyId);
+
+  if (isLoading && !colony) {
+    return <DashboardSkeleton />;
+  }
 
   // Backend'den gelen stats nesnesi (yükleniyorsa veya yoksa güvenli fallback değerleri)
   const stats = colony?.stats;
@@ -157,7 +167,10 @@ export default function DashboardHomePage() {
               {allZones.map((zone) => (
                 <button
                   key={zone.id}
-                  onClick={() => setActiveColonyId(zone.id)}
+                  onClick={() => {
+                    setActiveColonyId(zone.id);
+                    info('Koloni Değiştirildi', `${zone.name} istasyonuna bağlanıldı.`);
+                  }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
                     activeColonyId === zone.id
                       ? 'bg-rose-500/20 border-rose-500/60 text-rose-200 shadow-lg shadow-rose-950/50 scale-105'
@@ -242,14 +255,34 @@ export default function DashboardHomePage() {
                 </div>
               </div>
 
-              {/* 3D Yüzeye Git Butonu */}
-              <Link
-                href="/colony"
-                className="flex items-center justify-between w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-300 bg-rose-950/60 hover:bg-rose-900/80 border border-rose-700/50 transition-all hover:scale-[1.01]"
-              >
-                <span>3D Koloni Yüzeyine Gir (Çift Tıkla veya Bas)</span>
-                <ChevronRight className="w-4 h-4" />
-              </Link>
+              {/* Aksiyon Butonları (Sol İlerlet & 3D Yüzey) */}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  onClick={() => {
+                    nextSolMutation.mutate(undefined, {
+                      onSuccess: (data) => {
+                        success(
+                          'Sol İlerlemesi Başarılı!',
+                          `Sol ${data.sol} başladı. Üretim, tüketim ve keşif döngüsü işlendi.`
+                        );
+                      },
+                    });
+                  }}
+                  disabled={nextSolMutation.isPending}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold text-amber-200 bg-amber-950/70 hover:bg-amber-900/90 border border-amber-600/60 shadow-lg shadow-amber-950/40 transition-all hover:scale-[1.01] disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${nextSolMutation.isPending ? 'animate-spin' : ''}`} />
+                  <span>{nextSolMutation.isPending ? 'Sol Hesaplanıyor...' : 'Sol İlerlet (+1 Gün)'}</span>
+                </button>
+
+                <Link
+                  href="/colony"
+                  className="flex-1 flex items-center justify-between py-2.5 px-4 rounded-xl text-xs font-bold text-rose-300 bg-rose-950/60 hover:bg-rose-900/80 border border-rose-700/50 transition-all hover:scale-[1.01]"
+                >
+                  <span>3D Koloni Yüzeyine Gir</span>
+                  <ChevronRight className="w-4 h-4" />
+                </Link>
+              </div>
             </div>
 
             {/* Sistem Durum Rozetleri */}
@@ -286,6 +319,32 @@ export default function DashboardHomePage() {
           <span className="text-yellow-400"><b className="text-white">{stats?.power ?? 0}</b> kW Güç</span>
         </div>
       </div>
+
+      {/* ===== KRİTİK KAYNAK UYARISI ===== */}
+      {((stats?.oxygen ?? 100) < 30 || (stats?.water ?? 100) < 30 || (stats?.power ?? 100) < 30) && (
+        <div className="bg-rose-950/80 border border-rose-500/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-rose-200 text-xs shadow-xl backdrop-blur-md animate-pulse">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
+              <Flame className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-100">Kritik Kaynak Uyarısı!</h3>
+              <p className="text-rose-300 text-[11px] mt-0.5">
+                {(stats?.oxygen ?? 100) < 30 ? `• Oksijen seviyesi kritik (%${stats?.oxygen}) ` : ''}
+                {(stats?.water ?? 100) < 30 ? `• Su rezervi yetersiz (%${stats?.water}) ` : ''}
+                {(stats?.power ?? 100) < 30 ? `• Enerji şebekesi aşırı yüklü (${stats?.power} kW) ` : ''}
+                — Yaşam destek ve üretim tesislerini kontrol edin!
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/buildings"
+            className="px-4 py-2 rounded-xl bg-rose-800 hover:bg-rose-700 text-white font-bold text-xs shrink-0 text-center transition-colors shadow-md"
+          >
+            Tesisleri Yönet
+          </Link>
+        </div>
+      )}
 
       {/* ===== DİNAMİK KAYNAK KAPASİTE KARTLARI (BACKEND'DEN) ===== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

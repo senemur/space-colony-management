@@ -1,13 +1,14 @@
 using Application.Features.Buildings.Rules;
 using Application.Services.Repositories;
 using AutoMapper;
+using Core.Application.Pipelines.Logging;
 using Domain.Entities;
 using Domain.Enums;
 using MediatR;
 
 namespace Application.Features.Buildings.Commands.Create;
 
-public class CreateBuildingCommand : IRequest<CreatedBuildingResponse>
+public class CreateBuildingCommand : IRequest<CreatedBuildingResponse>, ILoggableRequest
 {
     public int ColonyId { get; set; }
     public string Name { get; set; } = string.Empty;

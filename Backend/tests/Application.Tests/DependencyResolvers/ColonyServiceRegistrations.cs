@@ -1,6 +1,7 @@
 namespace Application.Tests.DependencyResolvers;
 
 using Application.Features.Colonies.Commands.Create;
+using Application.Features.Colonies.Commands.NextSol;
 using Application.Features.Colonies.Commands.ProcessOfflineProgress;
 using Application.Features.Colonies.Queries.GetOverview;
 using Application.Tests.Mocks.FakeDatas;
@@ -12,6 +13,7 @@ public static class ColonyServiceRegistrations
     {
         services.AddTransient<ColonyFakeData>();
         services.AddTransient<CreateColonyCommand>();
+        services.AddTransient<NextSolCommand>();
         services.AddTransient<GetColonyOverviewQuery>();
         services.AddTransient<ProcessOfflineProgressCommand>();
     }

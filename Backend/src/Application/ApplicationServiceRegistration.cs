@@ -4,6 +4,8 @@ using System.Reflection;
 using Application.Services;
 using Application.Services.BuildingService;
 using Application.Services.ColonistService;
+using Core.Application.Pipelines.Logging;
+using Core.Application.Pipelines.Validation;
 using Core.Application.Rules;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,8 +19,11 @@ public static class ApplicationServiceRegistration
             configAction: cfg => cfg.DisableConstructorMapping()
         );
         services.AddMediatR(configuration =>
-            configuration.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly())
-        );
+        {
+            configuration.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly());
+            configuration.AddOpenBehavior(typeof(RequestValidationBehavior<,>));
+            configuration.AddOpenBehavior(typeof(LoggingBehavior<,>));
+        });
         services.AddValidatorsFromAssembly(Assembly.GetExecutingAssembly());
         services.AddSubClassesOfType(Assembly.GetExecutingAssembly(), typeof(BaseBusinessRules));
         services.AddScoped<IColonyService, ColonyManager>();

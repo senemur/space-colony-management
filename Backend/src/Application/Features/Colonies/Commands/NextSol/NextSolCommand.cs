@@ -3,12 +3,13 @@ namespace Application.Features.Colonies.Commands.NextSol;
 using Application.Features.Colonies.Rules;
 using Application.Features.Events.Constants;
 using Application.Services.Repositories;
+using Core.Application.Pipelines.Logging;
 using Core.CrossCuttingConcerns.Exception.Types;
 using Domain.Entities;
 using Domain.Enums;
 using MediatR;
 
-public class NextSolCommand : IRequest<NextSolResponse>
+public class NextSolCommand : IRequest<NextSolResponse>, ILoggableRequest
 {
     public int ColonyId { get; set; } = 1;
 

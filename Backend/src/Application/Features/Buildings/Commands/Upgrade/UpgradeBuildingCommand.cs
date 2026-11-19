@@ -1,12 +1,13 @@
 using Application.Features.Buildings.Rules;
 using Application.Services.Repositories;
 using AutoMapper;
+using Core.Application.Pipelines.Logging;
 using Domain.Entities;
 using MediatR;
 
 namespace Application.Features.Buildings.Commands.Upgrade;
 
-public class UpgradeBuildingCommand : IRequest<UpgradedBuildingResponse>
+public class UpgradeBuildingCommand : IRequest<UpgradedBuildingResponse>, ILoggableRequest
 {
     public int Id { get; set; }
 
