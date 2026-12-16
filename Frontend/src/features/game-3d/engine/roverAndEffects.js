@@ -3,13 +3,29 @@ import * as THREE from "three";
 import { rnd, clamp } from "./colonyData.js";
 
 /**
+ * Unified proportional exterior scale factors per building type.
+ * Keeps every building monumental & realistic relative to 1.82m astronauts and the 1.75m-high Mars Rover,
+ * while building interiors remain at 1:1 human scale.
+ */
+export const BUILDING_EXT_SCALE = {
+  habitat: { xz: 1.72, y: 1.72 },
+  solar: { xz: 1.68, y: 1.55 },
+  lab: { xz: 1.42, y: 1.55 },
+  mine: { xz: 1.35, y: 1.40 },
+  water: { xz: 1.42, y: 1.45 },
+  farm: { xz: 1.00, y: 1.00 },
+  rocket: { xz: 1.40, y: 1.60 },
+};
+
+/**
  * Builds accurate 2D footprints (Oriented Bounding Boxes for rectangular facilities,
- * Circles for domes/towers) so the Mars Rover cannot drive through any building.
+ * Circles for domes/towers) scaled by BUILDING_EXT_SCALE so the Mars Rover cannot drive through any building.
  */
 export function buildBuildingColliders(buildMeshes) {
   return buildMeshes.map((m) => {
     const b = m.userData?.ref || {};
     const t = b.t || "habitat";
+    const sc = BUILDING_EXT_SCALE[t]?.xz || 1;
     const x = m.position.x;
     const z = m.position.z;
     const rotY = m.rotation.y || 0;
@@ -20,10 +36,10 @@ export function buildBuildingColliders(buildMeshes) {
         x,
         z,
         rotY,
-        minX: -11.0,
-        maxX: 11.2,
-        minZ: -10.2,
-        maxZ: 8.2,
+        minX: -11.0 * sc,
+        maxX: 11.2 * sc,
+        minZ: -10.2 * sc,
+        maxZ: 8.2 * sc,
         name: b.n || "Sera",
       };
     }
@@ -33,10 +49,10 @@ export function buildBuildingColliders(buildMeshes) {
         x,
         z,
         rotY,
-        minX: -7.4,
-        maxX: 8.6,
-        minZ: -5.0,
-        maxZ: 5.0,
+        minX: -7.4 * sc,
+        maxX: 8.6 * sc,
+        minZ: -5.0 * sc,
+        maxZ: 5.0 * sc,
         name: b.n || "Laboratuvar",
       };
     }
@@ -46,10 +62,10 @@ export function buildBuildingColliders(buildMeshes) {
         x,
         z,
         rotY,
-        minX: -4.9,
-        maxX: 4.9,
-        minZ: -3.2,
-        maxZ: 3.6,
+        minX: -4.9 * sc,
+        maxX: 4.9 * sc,
+        minZ: -3.2 * sc,
+        maxZ: 3.6 * sc,
         name: b.n || "Güneş Paneli",
       };
     }
@@ -64,7 +80,7 @@ export function buildBuildingColliders(buildMeshes) {
       type: "circle",
       x,
       z,
-      r: radiusMap[t] || 5.8,
+      r: (radiusMap[t] || 5.8) * sc,
       name: b.n || "Bina",
     };
   });
@@ -177,18 +193,19 @@ export function resolveBuildingCollisions(x, z, entityRadius, colliders) {
 export function applyBuildingLevelVisuals(buildingGroup, b) {
   const lvl = Math.max(1, Number(b.lvl || 1));
   const isActive = b.isActive !== false;
+  const sc = BUILDING_EXT_SCALE[b.t] || { xz: 1, y: 1 };
 
-  // Height heuristic per building type
+  // Height heuristic per building type scaled to exterior height
   const topYMap = {
     habitat: 5.4,
-    solar: 4.2,
+    solar: 4.0,
     farm: 8.6,
     mine: 10.2,
-    lab: 6.2,
-    water: 11.4,
-    rocket: 17.5,
+    lab: 5.2,
+    water: 11.2,
+    rocket: 17.2,
   };
-  const topY = topYMap[b.t] || 6.0;
+  const topY = (topYMap[b.t] || 6.0) * sc.y;
 
   // 1. Floating Level & Status Holographic Sprite Badge
   const cvs = document.createElement("canvas");
@@ -251,9 +268,10 @@ export function applyBuildingLevelVisuals(buildingGroup, b) {
 
   // 3. Visual Upgrade Tier Extensions (Level 2+ adds glowing energy rings & upgrade spires)
   if (lvl >= 2 && b.t !== "rocket") {
-    const ringRadius = b.t === "farm" ? 11.4 : b.t === "lab" ? 7.6 : 5.1;
+    const baseRingRadius = b.t === "farm" ? 11.4 : b.t === "lab" ? 7.6 : 5.1;
+    const ringRadius = baseRingRadius * sc.xz;
     const tierRing = new THREE.Mesh(
-      new THREE.TorusGeometry(ringRadius, 0.08 + lvl * 0.015, 8, 36),
+      new THREE.TorusGeometry(ringRadius, 0.1 + lvl * 0.018, 8, 40),
       new THREE.MeshBasicMaterial({
         color: beaconColor,
         transparent: true,
@@ -261,7 +279,7 @@ export function applyBuildingLevelVisuals(buildingGroup, b) {
       }),
     );
     tierRing.rotation.x = Math.PI / 2;
-    tierRing.position.y = 0.22;
+    tierRing.position.y = 0.25;
     tierRing.userData = { isTierRing: true };
     buildingGroup.add(tierRing);
   }
@@ -278,18 +296,20 @@ export function applyBuildingLevelVisuals(buildingGroup, b) {
       emissive: beaconColor,
       emissiveIntensity: isActive ? 2.0 : 0.3,
     });
-    const pylonRadius = b.t === "farm" ? 10.8 : b.t === "lab" ? 7.2 : 4.7;
+    const basePylonRadius = b.t === "farm" ? 10.8 : b.t === "lab" ? 7.2 : 4.7;
+    const pylonRadius = basePylonRadius * sc.xz;
+    const pylonHeight = (3.4 + lvl * 0.45) * Math.min(1.4, sc.y);
     const count = Math.min(4, lvl - 1);
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + Math.PI / 4;
       const px = Math.cos(ang) * pylonRadius;
       const pz = Math.sin(ang) * pylonRadius;
-      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 3.2 + lvl * 0.4, 8), pylonMat);
-      pylon.position.set(px, (3.2 + lvl * 0.4) / 2, pz);
+      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, pylonHeight, 8), pylonMat);
+      pylon.position.set(px, pylonHeight / 2, pz);
       buildingGroup.add(pylon);
 
-      const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), pylonGlowMat);
-      tip.position.set(px, 3.35 + lvl * 0.4, pz);
+      const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), pylonGlowMat);
+      tip.position.set(px, pylonHeight + 0.2, pz);
       buildingGroup.add(tip);
     }
   }
@@ -300,6 +320,11 @@ export function applyBuildingLevelVisuals(buildingGroup, b) {
  */
 export function createMarsRover(scene, startX, startZ, terrainHeight, roverName = "Pato-2") {
   const root = new THREE.Group();
+  // Proportional Mars Rover scale (~1.75m W x 2.9m L x 1.75m cabin height — realistic next to 1.82m astronauts and buildings)
+  const ROVER_SCALE = 0.76;
+  const bodyRoot = new THREE.Group();
+  bodyRoot.scale.setScalar(ROVER_SCALE);
+  root.add(bodyRoot);
 
   const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.4, metalness: 0.35 });
   const accentMat = new THREE.MeshStandardMaterial({
@@ -333,29 +358,29 @@ export function createMarsRover(scene, startX, startZ, terrainHeight, roverName 
   chassis.position.y = 1.05;
   chassis.castShadow = true;
   chassis.receiveShadow = true;
-  root.add(chassis);
+  bodyRoot.add(chassis);
 
   // Orange bumper & side stripe
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.22, 3.9), accentMat);
   stripe.position.y = 0.82;
-  root.add(stripe);
+  bodyRoot.add(stripe);
 
   // Pressurized cabin dome (front)
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.95, 1.85), bodyMat);
   cabin.position.set(0, 1.8, -0.55);
   cabin.castShadow = true;
-  root.add(cabin);
+  bodyRoot.add(cabin);
 
   // Windshield visor
   const visor = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.62, 0.16), glassMat);
   visor.position.set(0, 1.88, -1.48);
   visor.rotation.x = 0.22;
-  root.add(visor);
+  bodyRoot.add(visor);
 
   // Rear solar deck
   const deck = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 1.5), solarMat);
   deck.position.set(0, 1.48, 1.05);
-  root.add(deck);
+  bodyRoot.add(deck);
 
   // Rotating Lidar Scanner Mast
   const mast = new THREE.Group();
@@ -372,7 +397,7 @@ export function createMarsRover(scene, startX, startZ, terrainHeight, roverName 
   );
   lidarEye.position.set(0, 0.96, -0.13);
   mast.add(lidarEye);
-  root.add(mast);
+  bodyRoot.add(mast);
 
   // 6 Articulated Mars Wheels
   const wheels = [];
@@ -390,7 +415,7 @@ export function createMarsRover(scene, startX, startZ, terrainHeight, roverName 
       wGroup.add(tire);
       const hub = new THREE.Mesh(hubGeo, accentMat);
       wGroup.add(hub);
-      root.add(wGroup);
+      bodyRoot.add(wGroup);
       wheels.push({ group: wGroup, isFront: sz < 0 });
     }
   }
@@ -399,15 +424,15 @@ export function createMarsRover(scene, startX, startZ, terrainHeight, roverName 
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff7cc });
   const hlLeft = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), lampMat);
   hlLeft.position.set(-0.78, 1.05, -1.94);
-  root.add(hlLeft);
+  bodyRoot.add(hlLeft);
   const hlRight = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), lampMat);
   hlRight.position.set(0.78, 1.05, -1.94);
-  root.add(hlRight);
+  bodyRoot.add(hlRight);
 
-  const headlight = new THREE.SpotLight(0xfff5d6, 0, 42, Math.PI / 4, 0.45, 1.2);
-  headlight.position.set(0, 1.6, -1.8);
+  const headlight = new THREE.SpotLight(0xfff5d6, 0, 46, Math.PI / 4, 0.45, 1.2);
+  headlight.position.set(0, 1.3, -1.5);
   const hlTarget = new THREE.Object3D();
-  hlTarget.position.set(0, 0.4, -14);
+  hlTarget.position.set(0, 0.3, -14);
   root.add(hlTarget);
   headlight.target = hlTarget;
   root.add(headlight);
@@ -439,8 +464,8 @@ export function createMarsRover(scene, startX, startZ, terrainHeight, roverName 
   const label = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cvs), transparent: true, depthTest: false }),
   );
-  label.position.set(0, 3.65, 0);
-  label.scale.set(3.2, 0.82, 1);
+  label.position.set(0, 2.95, 0);
+  label.scale.set(2.6, 0.68, 1);
   root.add(label);
 
   // Dust trail pool behind rover
@@ -482,7 +507,7 @@ export function createMarsRover(scene, startX, startZ, terrainHeight, roverName 
     steer: 0,
     headlightsOn: true,
     occupied: false,
-    radius: 2.15,
+    radius: 1.72,
     update(dt, keys, touchMove, terrainFn, worldLimit, colliders = [], onCollide = null) {
       // Lidar mast gently scans
       this.mast.rotation.y += dt * 1.4;
@@ -645,7 +670,7 @@ export function createSurfaceAnomalies(scene, terrainHeight, count = 5) {
 
   function spawnOne(idx) {
     const ang = (idx / count) * Math.PI * 2 + rnd(-0.3, 0.3);
-    const dist = rnd(48, 92);
+    const dist = rnd(72, 122);
     const x = Math.cos(ang) * dist;
     const z = Math.sin(ang) * dist;
     const y = terrainHeight(x, z);
@@ -720,7 +745,7 @@ export function createSurfaceAnomalies(scene, terrainHeight, count = 5) {
     },
     relocate(anomaly) {
       const ang = rnd(0, Math.PI * 2);
-      const dist = rnd(52, 96);
+      const dist = rnd(74, 126);
       anomaly.x = Math.cos(ang) * dist;
       anomaly.z = Math.sin(ang) * dist;
       anomaly.y = terrainHeight(anomaly.x, anomaly.z);

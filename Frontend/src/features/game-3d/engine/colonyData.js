@@ -85,26 +85,26 @@ export function createColony(
   backendColonists = null,
   backendSceneState = null
 ) {
-  // Default fallback layout positions
+  // Default fallback layout positions (widened for proportional monumental building scales)
   const defaultBuilds = [
     { id: 2, t: 'habitat', n: 'Ares Yaşam Modülü', x: 0, z: 0, k: 'yaşam', lvl: 2, hp: 96, isActive: true },
-    { id: 22, t: 'habitat', n: 'Habitat-2 Destek Ünitesi', x: 14, z: 9, k: 'yaşam', lvl: 1, hp: 88, isActive: true },
-    { id: 1, t: 'solar', n: 'Güneş Paneli Tarlası', x: 26, z: -18, k: 'enerji', lvl: 3, hp: 100, isActive: true },
-    { id: 4, t: 'water', n: 'Yeraltı Su Sondaj İstasyonu', x: 38, z: -8, k: 'yaşam', lvl: 2, hp: 90, isActive: true },
-    { id: 6, t: 'lab', n: 'Mars Araştırma Laboratuvarı', x: 10, z: -26, k: 'bilim', lvl: 3, hp: 92, isActive: true },
-    { id: 5, t: 'mine', n: 'Regolit Maden Ocağı', x: -22, z: 16, k: 'endüstri', lvl: 2, hp: 85, isActive: true },
-    { id: 3, t: 'farm', n: 'Hidroponik Tarım Serası', x: 6, z: 30, k: 'yaşam', lvl: 1, hp: 95, isActive: true },
-    { id: 7, t: 'rocket', n: 'Fırlatma Kulesi', x: 44, z: 22, k: 'endüstri', lvl: 1, hp: 100, isActive: true },
+    { id: 22, t: 'habitat', n: 'Habitat-2 Destek Ünitesi', x: 24, z: 14, k: 'yaşam', lvl: 1, hp: 88, isActive: true },
+    { id: 1, t: 'solar', n: 'Güneş Paneli Tarlası', x: 36, z: -24, k: 'enerji', lvl: 3, hp: 100, isActive: true },
+    { id: 4, t: 'water', n: 'Yeraltı Su Sondaj İstasyonu', x: 52, z: -6, k: 'yaşam', lvl: 2, hp: 90, isActive: true },
+    { id: 6, t: 'lab', n: 'Mars Araştırma Laboratuvarı', x: 14, z: -38, k: 'bilim', lvl: 3, hp: 92, isActive: true },
+    { id: 5, t: 'mine', n: 'Regolit Maden Ocağı', x: -34, z: 20, k: 'endüstri', lvl: 2, hp: 85, isActive: true },
+    { id: 3, t: 'farm', n: 'Hidroponik Tarım Serası', x: 6, z: 42, k: 'yaşam', lvl: 1, hp: 95, isActive: true },
+    { id: 7, t: 'rocket', n: 'Fırlatma Kulesi', x: 64, z: 34, k: 'endüstri', lvl: 1, hp: 100, isActive: true },
   ];
 
   // Multi-slot deterministic coordinates so new buildings of the same type never overlap
   const BUILDING_SLOTS = {
-    1: { t: 'habitat', k: 'yaşam', slots: [[0, 0], [14, 9], [-15, -8], [18, 22], [-20, -24]] },
-    2: { t: 'solar', k: 'enerji', slots: [[26, -18], [38, -28], [22, -36], [48, -16], [34, -44]] },
-    3: { t: 'farm', k: 'yaşam', slots: [[6, 30], [-18, 34], [28, 36], [-32, 22], [8, 52]] },
-    4: { t: 'mine', k: 'endüstri', slots: [[-22, 16], [-38, 10], [-34, -12], [-46, 26], [-48, -2]] },
-    5: { t: 'water', k: 'yaşam', slots: [[38, -8], [52, 4], [48, -26], [60, -10], [34, 8]] },
-    6: { t: 'lab', k: 'bilim', slots: [[10, -26], [-8, -32], [-24, -36], [12, -46], [-12, -50]] },
+    1: { t: 'habitat', k: 'yaşam', slots: [[0, 0], [24, 14], [-24, -14], [28, 34], [-30, -34]] },
+    2: { t: 'solar', k: 'enerji', slots: [[36, -24], [56, -36], [32, -48], [66, -18], [50, -58]] },
+    3: { t: 'farm', k: 'yaşam', slots: [[6, 42], [-26, 44], [38, 46], [-44, 28], [8, 70]] },
+    4: { t: 'mine', k: 'endüstri', slots: [[-34, 20], [-56, 12], [-50, -18], [-64, 34], [-68, -4]] },
+    5: { t: 'water', k: 'yaşam', slots: [[52, -6], [72, 10], [66, -32], [80, -10], [48, 16]] },
+    6: { t: 'lab', k: 'bilim', slots: [[14, -38], [-14, -44], [-38, -46], [18, -64], [-16, -68]] },
   };
 
   let builds = defaultBuilds;
@@ -127,7 +127,7 @@ export function createColony(
     }));
 
     if (!builds.some(b => b.t === 'rocket')) {
-      builds.push({ id: 99, t: 'rocket', n: 'Fırlatma Kulesi', x: 44, z: 22, k: 'endüstri', lvl: 1, hp: 100, isActive: true });
+      builds.push({ id: 99, t: 'rocket', n: 'Fırlatma Kulesi', x: 64, z: 34, k: 'endüstri', lvl: 1, hp: 100, isActive: true });
     }
   } else if (backendBuildings && Array.isArray(backendBuildings) && backendBuildings.length > 0) {
     const typeCount = {};
@@ -140,7 +140,7 @@ export function createColony(
         coords = preset.slots[idx];
       } else {
         const ang = (Number(b.buildingType) || 1) * 1.1 + idx * 0.65;
-        const rad = 54 + (idx - preset.slots.length) * 12;
+        const rad = 74 + (idx - preset.slots.length) * 16;
         coords = [Math.round(Math.cos(ang) * rad), Math.round(Math.sin(ang) * rad)];
       }
       return {
@@ -161,7 +161,7 @@ export function createColony(
     });
 
     if (!builds.some(b => b.t === 'rocket')) {
-      builds.push({ id: 99, t: 'rocket', n: 'Fırlatma Kulesi', x: 44, z: 22, k: 'endüstri', lvl: 1, hp: 100, isActive: true });
+      builds.push({ id: 99, t: 'rocket', n: 'Fırlatma Kulesi', x: 64, z: 34, k: 'endüstri', lvl: 1, hp: 100, isActive: true });
     }
   }
 

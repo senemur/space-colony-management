@@ -18,15 +18,15 @@ public class GetColony3DSceneStateQuery : IRequest<GetColony3DSceneStateResponse
         ColonyBusinessRules colonyBusinessRules
     ) : IRequestHandler<GetColony3DSceneStateQuery, GetColony3DSceneStateResponse>
     {
-        // Her bina türü için çakışmayan deterministik Mars yüzey koordinat slotları
+        // Her bina türü için geniş ve çakışmayan deterministik Mars yüzey koordinat slotları
         private static readonly Dictionary<BuildingType, (string ModelKey, string Category, (double X, double Z)[] Slots)> BuildingSlots = new()
         {
-            [BuildingType.Habitat] = ("habitat", "yaşam", [(0, 0), (14, 9), (-15, -8), (18, 22), (-20, -24)]),
-            [BuildingType.SolarPanel] = ("solar", "enerji", [(26, -18), (38, -28), (22, -36), (48, -16), (34, -44)]),
-            [BuildingType.Greenhouse] = ("farm", "yaşam", [(6, 30), (-18, 34), (28, 36), (-32, 22), (8, 52)]),
-            [BuildingType.Mine] = ("mine", "endüstri", [(-22, 16), (-38, 10), (-34, -12), (-46, 26), (-48, -2)]),
-            [BuildingType.WaterExtractor] = ("water", "yaşam", [(38, -8), (52, 4), (48, -26), (60, -10), (34, 8)]),
-            [BuildingType.ResearchLab] = ("lab", "bilim", [(10, -26), (-8, -32), (-24, -36), (12, -46), (-12, -50)]),
+            [BuildingType.Habitat] = ("habitat", "yaşam", [(0, 0), (24, 14), (-24, -14), (28, 34), (-30, -34)]),
+            [BuildingType.SolarPanel] = ("solar", "enerji", [(36, -24), (56, -36), (32, -48), (66, -18), (50, -58)]),
+            [BuildingType.Greenhouse] = ("farm", "yaşam", [(6, 42), (-26, 44), (38, 46), (-44, 28), (8, 70)]),
+            [BuildingType.Mine] = ("mine", "endüstri", [(-34, 20), (-56, 12), (-50, -18), (-64, 34), (-68, -4)]),
+            [BuildingType.WaterExtractor] = ("water", "yaşam", [(52, -6), (72, 10), (66, -32), (80, -10), (48, 16)]),
+            [BuildingType.ResearchLab] = ("lab", "bilim", [(14, -38), (-14, -44), (-38, -46), (18, -64), (-16, -68)]),
         };
 
         public async Task<GetColony3DSceneStateResponse> Handle(

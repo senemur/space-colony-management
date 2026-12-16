@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { createColony, BUILD_DEFS, COLOR, rnd, irnd, clamp, fmt } from "./colonyData.js";
 import { buildInterior } from "./interiors.js";
 import {
+  BUILDING_EXT_SCALE,
   applyBuildingLevelVisuals,
   buildBuildingColliders,
   resolveBuildingCollisions,
@@ -45,7 +46,7 @@ export function initMars3D(options = {}) {
   };
   let activeMissions = initialSceneState?.activeMissions || [];
 
-  const WORLD = 260;
+  const WORLD = 320;
   const colony = createColony(initialColony, initialBuildings, initialColonists, initialSceneState);
 
   function updateWeatherHud() {
@@ -222,9 +223,10 @@ export function initMars3D(options = {}) {
     return h;
   }
 
-  const PAD_R = { habitat: 6.5, solar: 5.5, lab: 9.0, mine: 6.0, farm: 12.5, rocket: 7.0 };
+  const PAD_R = { habitat: 6.5, solar: 5.5, lab: 9.0, mine: 6.8, water: 6.2, farm: 12.5, rocket: 7.5 };
   const pads = colony.builds.map((b) => {
-    const r = PAD_R[b.t] ?? 5.5;
+    const sc = BUILDING_EXT_SCALE[b.t]?.xz || 1;
+    const r = (PAD_R[b.t] ?? 5.5) * sc;
     return { x: b.x, z: b.z, r, y: baseHeight(b.x, b.z) };
   });
 
@@ -522,10 +524,6 @@ export function initMars3D(options = {}) {
       const eSign = box(0.9, 0.22, 0.06, MAT.lamp, 0, 2.15, -1.0);
       tunnel.add(eSign);
       g.add(tunnel);
-
-      const interior = buildInterior("habitat");
-      g.add(interior.group);
-      g.interiorData = interior;
       return g;
     },
     solar() {
@@ -778,7 +776,12 @@ export function initMars3D(options = {}) {
   };
   colony.builds.forEach((b) => {
     const builder = BUILDERS[b.t] || BUILDERS.habitat;
-    const g = builder();
+    const ext = builder();
+    const sc = BUILDING_EXT_SCALE[b.t] || { xz: 1, y: 1 };
+    ext.scale.set(sc.xz, sc.y, sc.xz);
+
+    const g = new THREE.Group();
+    g.add(ext);
     g.position.set(b.x, terrainHeight(b.x, b.z), b.z);
     g.rotation.y = ((b.id || 1) * 1.37) % (Math.PI * 2);
     applyBuildingLevelVisuals(g, b);
@@ -792,7 +795,7 @@ export function initMars3D(options = {}) {
     buildMeshes.push(g);
     const glowColor = b.isActive === false ? 0xff4444 : new THREE.Color(COLOR[b.k] || "#e2703a");
     const glow = new THREE.Mesh(
-      new THREE.CircleGeometry(6 + (b.lvl || 1) * 0.45, 24),
+      new THREE.CircleGeometry((6 + (b.lvl || 1) * 0.45) * sc.xz, 28),
       new THREE.MeshBasicMaterial({
         color: glowColor,
         transparent: true,
@@ -804,12 +807,17 @@ export function initMars3D(options = {}) {
     glow.position.set(b.x, terrainHeight(b.x, b.z) + 0.06, b.z);
     scene.add(glow);
 
-    const interior = g.interiorData || buildInterior(b.t);
+    const interior = buildInterior(b.t);
     if (interior) {
       g.add(interior.group);
       interior.group.visible = false;
       const toWorld = (v) => g.localToWorld(v.clone());
       const s = interior.slots;
+      const scaledDoorLocal = new THREE.Vector3(
+        interior.doorLocal.x * sc.xz,
+        interior.doorLocal.y,
+        interior.doorLocal.z * sc.xz,
+      );
       const entry = {
         mesh: g,
         b,
@@ -817,7 +825,7 @@ export function initMars3D(options = {}) {
         interior,
         floorY: g.position.y + interior.floorY,
         radius: interior.radius,
-        door: toWorld(interior.doorLocal),
+        door: toWorld(scaledDoorLocal),
         innerDoor: toWorld(s.door),
         slots: {
           bed: (s.bed || []).map((sl) => {
@@ -825,7 +833,7 @@ export function initMars3D(options = {}) {
             return { x: w.x, y: w.y, z: w.z, yaw: sl.yaw };
           }),
           work: (s.work || []).map(toWorld),
-          door: toWorld(s.door),
+          door: toWorld(scaledDoorLocal),
         },
         stations: interior.stations || [],
         planters: interior.planters || [],
@@ -839,7 +847,7 @@ export function initMars3D(options = {}) {
   // ===== 3D MARS ROVER, BUILDING COLLIDERS, SURFACE ANOMALIES & ROCKET LAUNCH CONTROLLER =====
   const buildingColliders = buildBuildingColliders(buildMeshes);
   const roverName = initialSceneState?.roverTelemetry?.roverName || `Pato-${colonyId + 1}`;
-  const safeRoverSpawn = resolveBuildingCollisions(-9.5, 13.5, 2.5, buildingColliders);
+  const safeRoverSpawn = resolveBuildingCollisions(-14.5, 16.5, 2.2, buildingColliders);
   const rover = createMarsRover(scene, safeRoverSpawn.x, safeRoverSpawn.z, terrainHeight, roverName);
   const anomalies = createSurfaceAnomalies(scene, terrainHeight, 5);
   const rocketMesh = buildMeshes.find((m) => m.userData?.ref?.t === "rocket") || null;
@@ -991,6 +999,8 @@ export function initMars3D(options = {}) {
 
   function makeAstronaut(colorHex, name) {
     const root = new THREE.Group();
+    // Proportional human spacesuit scale (~1.82m tall matching player 1.7m eye height & Rover)
+    root.scale.setScalar(0.88);
     const suit = new THREE.MeshStandardMaterial({
       color: colorHex,
       roughness: 0.5,
@@ -1456,9 +1466,11 @@ export function initMars3D(options = {}) {
   function enterInterior(h) {
     if (!h || player.inside) return;
     player.inside = h;
-    const d = h.door;
-    const toC = new THREE.Vector3(h.b.x - d.x, 0, h.b.z - d.z).normalize();
-    const start = new THREE.Vector3(d.x, 0, d.z).addScaledVector(toC, 2.2);
+    const d = h.innerDoor || h.door;
+    const toC = new THREE.Vector3(h.b.x - d.x, 0, h.b.z - d.z);
+    if (toC.lengthSq() > 0.001) toC.normalize();
+    else toC.set(0, 0, 1);
+    const start = new THREE.Vector3(d.x, 0, d.z).addScaledVector(toC, 0.9);
     player.pos.set(start.x, h.floorY, start.z);
     player.vy = 0;
     player.yaw = Math.atan2(-toC.x, -toC.z);
@@ -1492,9 +1504,10 @@ export function initMars3D(options = {}) {
     const d = h.door;
     const out = new THREE.Vector3(d.x, 0, d.z);
     const away = new THREE.Vector3(d.x - h.b.x, 0, d.z - h.b.z).normalize();
-    out.addScaledVector(away, 1.6);
+    out.addScaledVector(away, 2.2);
+    const safeOut = resolveBuildingCollisions(out.x, out.z, 0.9, buildingColliders);
     player.inside = null;
-    player.pos.set(out.x, terrainHeight(out.x, out.z), out.z);
+    player.pos.set(safeOut.x, terrainHeight(safeOut.x, safeOut.z), safeOut.z);
     player.vy = 0;
     player.yaw = Math.atan2(-away.x, -away.z);
     h.mesh.children.forEach((c) => {
@@ -2061,7 +2074,7 @@ export function initMars3D(options = {}) {
 
   function nearDoor() {
     let best = null,
-      bd = 4.2;
+      bd = 5.4;
     for (const h of interiors) {
       const d = Math.hypot(h.door.x - player.pos.x, h.door.z - player.pos.z);
       if (d < bd) {
@@ -2828,7 +2841,7 @@ export function initMars3D(options = {}) {
 
   const mm = $("#minimap");
   const mctx = mm ? mm.getContext("2d") : null;
-  const MM_RANGE = 95;
+  const MM_RANGE = 122;
 
   function drawMinimap() {
     if (!mctx) return;
