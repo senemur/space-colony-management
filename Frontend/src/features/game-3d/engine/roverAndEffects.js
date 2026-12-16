@@ -3,6 +3,174 @@ import * as THREE from "three";
 import { rnd, clamp } from "./colonyData.js";
 
 /**
+ * Builds accurate 2D footprints (Oriented Bounding Boxes for rectangular facilities,
+ * Circles for domes/towers) so the Mars Rover cannot drive through any building.
+ */
+export function buildBuildingColliders(buildMeshes) {
+  return buildMeshes.map((m) => {
+    const b = m.userData?.ref || {};
+    const t = b.t || "habitat";
+    const x = m.position.x;
+    const z = m.position.z;
+    const rotY = m.rotation.y || 0;
+
+    if (t === "farm") {
+      return {
+        type: "obb",
+        x,
+        z,
+        rotY,
+        minX: -11.0,
+        maxX: 11.2,
+        minZ: -10.2,
+        maxZ: 8.2,
+        name: b.n || "Sera",
+      };
+    }
+    if (t === "lab") {
+      return {
+        type: "obb",
+        x,
+        z,
+        rotY,
+        minX: -7.4,
+        maxX: 8.6,
+        minZ: -5.0,
+        maxZ: 5.0,
+        name: b.n || "Laboratuvar",
+      };
+    }
+    if (t === "solar") {
+      return {
+        type: "obb",
+        x,
+        z,
+        rotY,
+        minX: -4.9,
+        maxX: 4.9,
+        minZ: -3.2,
+        maxZ: 3.6,
+        name: b.n || "Güneş Paneli",
+      };
+    }
+
+    const radiusMap = {
+      habitat: 5.7,
+      mine: 7.4,
+      water: 6.1,
+      rocket: 7.0,
+    };
+    return {
+      type: "circle",
+      x,
+      z,
+      r: radiusMap[t] || 5.8,
+      name: b.n || "Bina",
+    };
+  });
+}
+
+/**
+ * Resolves 2D circle vs (OBB / Circle) collisions against all colony buildings.
+ * Returns pushed-out position + collision normal if a hit occurred.
+ */
+export function resolveBuildingCollisions(x, z, entityRadius, colliders) {
+  let px = x;
+  let pz = z;
+  let hit = false;
+  let hitNx = 0;
+  let hitNz = 0;
+  let hitName = "";
+
+  if (!colliders || !colliders.length) {
+    return { x: px, z: pz, hit, nx: 0, nz: 0, hitName };
+  }
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of colliders) {
+      if (c.type === "circle") {
+        const dx = px - c.x;
+        const dz = pz - c.z;
+        const minDist = c.r + entityRadius;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < minDist * minDist) {
+          const dist = Math.sqrt(distSq) || 0.0001;
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const pen = minDist - dist;
+          px += nx * pen;
+          pz += nz * pen;
+          hit = true;
+          hitNx = nx;
+          hitNz = nz;
+          hitName = c.name;
+        }
+      } else {
+        // Oriented Bounding Box (OBB) vs Circle
+        const cos = Math.cos(c.rotY);
+        const sin = Math.sin(c.rotY);
+        const dx = px - c.x;
+        const dz = pz - c.z;
+        // World -> Local
+        const lx = dx * cos - dz * sin;
+        const lz = dx * sin + dz * cos;
+
+        const cxL = clamp(lx, c.minX, c.maxX);
+        const czL = clamp(lz, c.minZ, c.maxZ);
+        const diffX = lx - cxL;
+        const diffZ = lz - czL;
+        const distSq = diffX * diffX + diffZ * diffZ;
+
+        if (distSq < entityRadius * entityRadius) {
+          let nxL = 0;
+          let nzL = 0;
+          let pen = 0;
+
+          if (distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            nxL = diffX / dist;
+            nzL = diffZ / dist;
+            pen = entityRadius - dist;
+          } else {
+            // Center is inside the OBB — push out through nearest face
+            const dLeft = Math.abs(lx - c.minX);
+            const dRight = Math.abs(c.maxX - lx);
+            const dFront = Math.abs(lz - c.minZ);
+            const dBack = Math.abs(c.maxZ - lz);
+            const minSide = Math.min(dLeft, dRight, dFront, dBack);
+            if (minSide === dLeft) {
+              nxL = -1;
+              pen = dLeft + entityRadius;
+            } else if (minSide === dRight) {
+              nxL = 1;
+              pen = dRight + entityRadius;
+            } else if (minSide === dFront) {
+              nzL = -1;
+              pen = dFront + entityRadius;
+            } else {
+              nzL = 1;
+              pen = dBack + entityRadius;
+            }
+          }
+
+          // Local -> World
+          const nx = nxL * cos + nzL * sin;
+          const nz = -nxL * sin + nzL * cos;
+          px += nx * pen;
+          pz += nz * pen;
+          hit = true;
+          hitNx = nx;
+          hitNz = nz;
+          hitName = c.name;
+        }
+      }
+    }
+  }
+
+  return { x: px, z: pz, hit, nx: hitNx, nz: hitNz, hitName };
+}
+
+/**
  * Adds floating 3D holographic level/status badge, glowing tier spire rings,
  * and online/offline beacon lights onto any building group based on backend Level & IsActive.
  */
@@ -314,7 +482,8 @@ export function createMarsRover(scene, startX, startZ, terrainHeight, roverName 
     steer: 0,
     headlightsOn: true,
     occupied: false,
-    update(dt, keys, touchMove, terrainFn, worldLimit) {
+    radius: 2.15,
+    update(dt, keys, touchMove, terrainFn, worldLimit, colliders = [], onCollide = null) {
       // Lidar mast gently scans
       this.mast.rotation.y += dt * 1.4;
       this.label.visible = !this.occupied;
@@ -351,8 +520,45 @@ export function createMarsRover(scene, startX, startZ, terrainHeight, roverName 
 
         const fx = -Math.sin(this.yaw);
         const fz = -Math.cos(this.yaw);
-        this.x = clamp(this.x + fx * this.speed * dt, -worldLimit / 2 + 8, worldLimit / 2 - 8);
-        this.z = clamp(this.z + fz * this.speed * dt, -worldLimit / 2 + 8, worldLimit / 2 - 8);
+
+        // Sub-step movement + building collision resolution to prevent tunneling even on turbo
+        const subSteps = Math.abs(this.speed) > 15 ? 3 : 2;
+        const stepDt = dt / subSteps;
+        let collided = false;
+        let impactSpeed = 0;
+        let hitName = "";
+
+        for (let s = 0; s < subSteps; s++) {
+          let nextX = clamp(this.x + fx * this.speed * stepDt, -worldLimit / 2 + 8, worldLimit / 2 - 8);
+          let nextZ = clamp(this.z + fz * this.speed * stepDt, -worldLimit / 2 + 8, worldLimit / 2 - 8);
+
+          const res = resolveBuildingCollisions(nextX, nextZ, this.radius, colliders);
+          this.x = clamp(res.x, -worldLimit / 2 + 8, worldLimit / 2 - 8);
+          this.z = clamp(res.z, -worldLimit / 2 + 8, worldLimit / 2 - 8);
+
+          if (res.hit) {
+            collided = true;
+            hitName = res.hitName;
+            // Velocity component into the building wall
+            const vx = fx * this.speed;
+            const vz = fz * this.speed;
+            const intoWall = -(vx * res.nx + vz * res.nz);
+            if (intoWall > 0) {
+              impactSpeed = Math.max(impactSpeed, intoWall);
+              // Dampen / gentle bounce back if hitting head-on, allow grazing slides
+              const alignment = Math.abs(fx * res.nx + fz * res.nz);
+              if (alignment > 0.55) {
+                this.speed = -Math.sign(this.speed) * Math.min(3.5, Math.abs(this.speed) * 0.2);
+              } else {
+                this.speed *= 0.72;
+              }
+            }
+          }
+        }
+
+        if (collided && impactSpeed > 2.2 && onCollide) {
+          onCollide(clamp(impactSpeed / 18, 0.25, 1), hitName);
+        }
 
         // Spin & steer wheels
         const spin = (this.speed * dt) / 0.5;

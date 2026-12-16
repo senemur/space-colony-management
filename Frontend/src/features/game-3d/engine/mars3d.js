@@ -3,6 +3,8 @@ import { createColony, BUILD_DEFS, COLOR, rnd, irnd, clamp, fmt } from "./colony
 import { buildInterior } from "./interiors.js";
 import {
   applyBuildingLevelVisuals,
+  buildBuildingColliders,
+  resolveBuildingCollisions,
   createMarsRover,
   createSurfaceAnomalies,
   createRocketLaunchController,
@@ -834,9 +836,11 @@ export function initMars3D(options = {}) {
     }
   });
 
-  // ===== 3D MARS ROVER, SURFACE ANOMALIES & ROCKET LAUNCH CONTROLLER =====
+  // ===== 3D MARS ROVER, BUILDING COLLIDERS, SURFACE ANOMALIES & ROCKET LAUNCH CONTROLLER =====
+  const buildingColliders = buildBuildingColliders(buildMeshes);
   const roverName = initialSceneState?.roverTelemetry?.roverName || `Pato-${colonyId + 1}`;
-  const rover = createMarsRover(scene, -9.5, 13.5, terrainHeight, roverName);
+  const safeRoverSpawn = resolveBuildingCollisions(-9.5, 13.5, 2.5, buildingColliders);
+  const rover = createMarsRover(scene, safeRoverSpawn.x, safeRoverSpawn.z, terrainHeight, roverName);
   const anomalies = createSurfaceAnomalies(scene, terrainHeight, 5);
   const rocketMesh = buildMeshes.find((m) => m.userData?.ref?.t === "rocket") || null;
   const rocketController = createRocketLaunchController(scene, rocketMesh);
@@ -889,10 +893,11 @@ export function initMars3D(options = {}) {
     rover.speed = 0;
     soundEngine.updateRoverMotor(false, 0);
     soundEngine.playAirlock(false);
-    // Place player safely to the side of the rover
+    // Place player safely to the side of the rover (outside any nearby building)
     const sideX = rover.x + Math.cos(rover.yaw) * 3.2;
     const sideZ = rover.z - Math.sin(rover.yaw) * 3.2;
-    player.pos.set(sideX, terrainHeight(sideX, sideZ), sideZ);
+    const safeExit = resolveBuildingCollisions(sideX, sideZ, 1.1, buildingColliders);
+    player.pos.set(safeExit.x, terrainHeight(safeExit.x, safeExit.z), safeExit.z);
     player.yaw = rover.yaw;
     player.vy = 0;
     updateRoverHud();
@@ -1727,7 +1732,9 @@ export function initMars3D(options = {}) {
   function updatePlayer(dt) {
     // If driving the Mars Rover, delegate movement & chase camera to Rover
     if (rover.occupied) {
-      rover.update(dt, keys, touch.move, terrainHeight, WORLD);
+      rover.update(dt, keys, touch.move, terrainHeight, WORLD, buildingColliders, (intensity) => {
+        soundEngine.playBump(intensity);
+      });
       player.pos.set(rover.x, rover.y + 1.5, rover.z);
       player.yaw = rover.yaw;
       playerAvatar.root.visible = false;
@@ -1745,7 +1752,7 @@ export function initMars3D(options = {}) {
       soundEngine.updateRoverMotor(true, Math.abs(rover.speed) / rover.maxSpeed);
       return;
     } else {
-      rover.update(dt, {}, null, terrainHeight, WORLD);
+      rover.update(dt, {}, null, terrainHeight, WORLD, buildingColliders);
       soundEngine.updateRoverMotor(false, 0);
     }
 

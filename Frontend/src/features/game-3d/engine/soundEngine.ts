@@ -57,6 +57,7 @@ export class MarsSoundEngine {
   private insideBuilding = false;
   private initialized = false;
   private lastStepTime = 0;
+  private lastBumpTime = 0;
 
   constructor() {
     const prefs = loadVisualAudioSettings();
@@ -346,6 +347,29 @@ export class MarsSoundEngine {
     if (this.roverGain) {
       this.roverGain.gain.setTargetAtTime(this.muted ? 0 : 0.03 + clamped * 0.09, now, 0.08);
     }
+  }
+
+  /** Metallic low thud when the Mars Rover bumps into a building */
+  public playBump(intensity = 0.7) {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastBumpTime < 0.35) return;
+    this.lastBumpTime = now;
+
+    const power = Math.max(0.25, Math.min(1, intensity));
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(110 + power * 40, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.14);
+
+    g.gain.setValueAtTime(0.18 * power, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.17);
   }
 
   /** Deep thruster ignition roar for rocket launch */
