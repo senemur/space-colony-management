@@ -1,13 +1,31 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Building2, Sprout, Droplets, Scissors, LogOut, CheckCircle2, Wrench, Pickaxe, Atom, Sun, Loader2 } from 'lucide-react';
+import {
+  Building2,
+  Sprout,
+  Droplets,
+  Scissors,
+  LogOut,
+  CheckCircle2,
+  Wrench,
+  Pickaxe,
+  Atom,
+  Sun,
+  Loader2,
+  ArrowUpCircle,
+  Power,
+  Rocket,
+} from 'lucide-react';
 import { performColonyAction, PerformColonyActionResponse } from '@/features/colony/api/colonyApi';
+import { useUpgradeBuilding, useToggleBuildingStatus } from '@/features/buildings/api/buildingsApi';
 import { useQueryClient } from '@tanstack/react-query';
 
 interface BuildingInspectPanelProps {
   buildingName: string | null;
   buildingId?: number;
+  buildingLevel?: number;
+  buildingActive?: boolean;
   colonyId?: number;
   onExitBuilding: () => void;
   onActionCompleted?: (res: PerformColonyActionResponse) => void;
@@ -16,13 +34,20 @@ interface BuildingInspectPanelProps {
 export default function BuildingInspectPanel({
   buildingName,
   buildingId,
+  buildingLevel = 1,
+  buildingActive = true,
   colonyId = 1,
   onExitBuilding,
   onActionCompleted,
 }: BuildingInspectPanelProps) {
   const [taskStatus, setTaskStatus] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [localLevel, setLocalLevel] = useState<number>(buildingLevel);
+  const [localActive, setLocalActive] = useState<boolean>(buildingActive);
   const queryClient = useQueryClient();
+
+  const upgradeMutation = useUpgradeBuilding(colonyId);
+  const toggleMutation = useToggleBuildingStatus(colonyId);
 
   if (!buildingName) return null;
 
@@ -35,25 +60,25 @@ export default function BuildingInspectPanel({
   const isHabitat = lowerName.includes('habitat') || lowerName.includes('yaşam');
   const isRocket = lowerName.includes('roket') || lowerName.includes('fırlatma') || lowerName.includes('rocket');
 
+  const canManageBackendBuilding = typeof buildingId === 'number' && buildingId > 0 && buildingId < 90;
+
   const executeAction = async (actionType: string, defaultAmount: number, label: string) => {
     try {
       setIsLoading(true);
       const res = await performColonyAction(colonyId, actionType, defaultAmount, buildingId);
       setTaskStatus(res.message || `${label} başarıyla tamamlandı!`);
-      
-      // Invalidate queries so all tabs/stats update
+
       queryClient.invalidateQueries({ queryKey: ['colony'] });
+      queryClient.invalidateQueries({ queryKey: ['colony-3d-state'] });
       queryClient.invalidateQueries({ queryKey: ['buildings'] });
       queryClient.invalidateQueries({ queryKey: ['colonists'] });
       queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['research'] });
 
-      // Notify callback
       if (onActionCompleted) {
         onActionCompleted(res);
       }
 
-      // Also dispatch a window event so mars3d engine can catch and update its internal colony.res
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('colony-action-completed', { detail: res }));
       }
@@ -61,10 +86,53 @@ export default function BuildingInspectPanel({
       setTimeout(() => setTaskStatus(null), 4000);
     } catch (err: any) {
       console.error('Colony action error:', err);
-      setTaskStatus(err?.response?.data?.message || 'İşlem gerçekleştirilemedi.');
+      setTaskStatus(err?.response?.data?.detail || err?.response?.data?.message || 'İşlem gerçekleştirilemedi.');
       setTimeout(() => setTaskStatus(null), 4000);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleUpgrade = async () => {
+    if (!canManageBackendBuilding || !buildingId) return;
+    try {
+      setIsLoading(true);
+      const upgraded = await upgradeMutation.mutateAsync(buildingId);
+      setLocalLevel(upgraded.level);
+      queryClient.invalidateQueries({ queryKey: ['colony-3d-state'] });
+      setTaskStatus(`${buildingName} Seviye ${upgraded.level} oldu!`);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('scm-building-upgraded', { detail: upgraded }));
+      }
+      setTimeout(() => setTaskStatus(null), 4000);
+    } catch (err: any) {
+      setTaskStatus(err?.response?.data?.detail || 'Bina yükseltilemedi (maksimum seviye veya devre dışı).');
+      setTimeout(() => setTaskStatus(null), 4000);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleToggleStatus = async () => {
+    if (!canManageBackendBuilding || !buildingId) return;
+    try {
+      setIsLoading(true);
+      const updated = await toggleMutation.mutateAsync(buildingId);
+      setLocalActive(updated.isActive);
+      queryClient.invalidateQueries({ queryKey: ['colony-3d-state'] });
+      setTaskStatus(updated.isActive ? `${buildingName} aktifleştirildi!` : `${buildingName} devre dışı bırakıldı.`);
+      setTimeout(() => setTaskStatus(null), 3500);
+    } catch (err: any) {
+      setTaskStatus(err?.response?.data?.detail || 'Durum değiştirilemedi.');
+      setTimeout(() => setTaskStatus(null), 3500);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRocketLaunch = () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('scm-rocket-launch'));
     }
   };
 
@@ -78,14 +146,16 @@ export default function BuildingInspectPanel({
           </div>
           <div>
             <h3 className="font-bold text-sm text-slate-100">{buildingName}</h3>
-            <span className="text-[11px] text-emerald-400 font-medium">Bina İçerisinde Aktif</span>
+            <span className={`text-[11px] font-medium ${localActive ? 'text-emerald-400' : 'text-rose-400'}`}>
+              Sv {localLevel} · {localActive ? 'Online & Aktif' : 'Devre Dışı'}
+            </span>
           </div>
         </div>
       </div>
 
       {/* Action Notification */}
       {taskStatus && (
-        <div className="flex items-center gap-2 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-3 py-2 rounded-xl text-xs font-semibold animate-pulse">
+        <div className="flex items-center gap-2 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-3 py-2 rounded-xl text-xs font-semibold">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{taskStatus}</span>
         </div>
@@ -209,14 +279,14 @@ export default function BuildingInspectPanel({
         {isRocket && (
           <button
             disabled={isLoading}
-            onClick={() => executeAction('RepairBuilding', 30, 'Fırlatma Telemetrisi')}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-purple-950/60 hover:bg-purple-900/80 border border-purple-700/50 text-purple-200 transition-colors disabled:opacity-50"
+            onClick={handleRocketLaunch}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-orange-600/80 to-rose-600/80 hover:from-orange-500 hover:to-rose-500 border border-orange-400/50 text-white transition-all shadow-lg shadow-orange-950/40 disabled:opacity-50"
           >
             <div className="flex items-center gap-2.5">
-              <Atom className="w-4 h-4 text-purple-400" />
-              <span>Telemetri & Yörünge Hazırlığı</span>
+              <Rocket className="w-4 h-4 text-amber-200" />
+              <span>Kargo Roketini Fırlat</span>
             </div>
-            <span className="text-[10px] text-purple-400/80">+30 Bütünlük</span>
+            <span className="text-[10px] text-amber-100">+1.800 ₺</span>
           </button>
         )}
 
@@ -231,6 +301,33 @@ export default function BuildingInspectPanel({
           </div>
           <span className="text-[10px] text-slate-400/80">%100 Bütünlük</span>
         </button>
+
+        {/* Live 3D Building Upgrade & Status Toggle (synced with Backend) */}
+        {canManageBackendBuilding && (
+          <div className="pt-2 border-t border-slate-800 flex gap-2">
+            <button
+              disabled={isLoading || localLevel >= 5 || !localActive}
+              onClick={handleUpgrade}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-[11px] font-bold bg-amber-950/70 hover:bg-amber-900 border border-amber-600/60 text-amber-200 transition-colors disabled:opacity-40"
+            >
+              <ArrowUpCircle className="w-3.5 h-3.5 text-amber-400" />
+              <span>{localLevel >= 5 ? 'Maks Sv' : `Yükselt (Sv ${localLevel + 1})`}</span>
+            </button>
+            <button
+              disabled={isLoading}
+              onClick={handleToggleStatus}
+              className={`flex items-center justify-center gap-1 py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-colors disabled:opacity-40 ${
+                localActive
+                  ? 'bg-slate-800 hover:bg-rose-950 border-slate-700 text-slate-300'
+                  : 'bg-emerald-950 hover:bg-emerald-900 border-emerald-600/60 text-emerald-300'
+              }`}
+              title={localActive ? 'Tesis gücünü kes' : 'Tesisi devreye al'}
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span>{localActive ? 'Kapat' : 'Aç'}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Exit Button */}

@@ -79,33 +79,70 @@ const ROLE_MAP = {
   'Security': 'Güvenlik',
 };
 
-export function createColony(backendOverview = null, backendBuildings = null, backendColonists = null) {
+export function createColony(
+  backendOverview = null,
+  backendBuildings = null,
+  backendColonists = null,
+  backendSceneState = null
+) {
   // Default fallback layout positions
   const defaultBuilds = [
-    { id: 2, t: 'habitat', n: 'Ares Yaşam Modülü', x: 0, z: 0, k: 'yaşam', lvl: 2, hp: 96 },
-    { id: 22, t: 'habitat', n: 'Habitat-2 Destek Ünitesi', x: 14, z: 9, k: 'yaşam', lvl: 1, hp: 88 },
-    { id: 1, t: 'solar', n: 'Güneş Paneli Tarlası', x: 26, z: -18, k: 'enerji', lvl: 3, hp: 100 },
-    { id: 4, t: 'solar', n: 'Yeraltı Su Sondaj İstasyonu', x: 38, z: -8, k: 'enerji', lvl: 2, hp: 90 },
-    { id: 6, t: 'lab', n: 'Mars Araştırma Laboratuvarı', x: 10, z: -26, k: 'bilim', lvl: 3, hp: 92 },
-    { id: 5, t: 'mine', n: 'Regolit Maden Ocağı', x: -22, z: 16, k: 'endüstri', lvl: 2, hp: 85 },
-    { id: 3, t: 'farm', n: 'Hidroponik Tarım Serası', x: 6, z: 30, k: 'yaşam', lvl: 1, hp: 95 },
-    { id: 7, t: 'rocket', n: 'Fırlatma Kulesi', x: 44, z: 22, k: 'endüstri', lvl: 1, hp: 100 },
+    { id: 2, t: 'habitat', n: 'Ares Yaşam Modülü', x: 0, z: 0, k: 'yaşam', lvl: 2, hp: 96, isActive: true },
+    { id: 22, t: 'habitat', n: 'Habitat-2 Destek Ünitesi', x: 14, z: 9, k: 'yaşam', lvl: 1, hp: 88, isActive: true },
+    { id: 1, t: 'solar', n: 'Güneş Paneli Tarlası', x: 26, z: -18, k: 'enerji', lvl: 3, hp: 100, isActive: true },
+    { id: 4, t: 'water', n: 'Yeraltı Su Sondaj İstasyonu', x: 38, z: -8, k: 'yaşam', lvl: 2, hp: 90, isActive: true },
+    { id: 6, t: 'lab', n: 'Mars Araştırma Laboratuvarı', x: 10, z: -26, k: 'bilim', lvl: 3, hp: 92, isActive: true },
+    { id: 5, t: 'mine', n: 'Regolit Maden Ocağı', x: -22, z: 16, k: 'endüstri', lvl: 2, hp: 85, isActive: true },
+    { id: 3, t: 'farm', n: 'Hidroponik Tarım Serası', x: 6, z: 30, k: 'yaşam', lvl: 1, hp: 95, isActive: true },
+    { id: 7, t: 'rocket', n: 'Fırlatma Kulesi', x: 44, z: 22, k: 'endüstri', lvl: 1, hp: 100, isActive: true },
   ];
+
+  // Multi-slot deterministic coordinates so new buildings of the same type never overlap
+  const BUILDING_SLOTS = {
+    1: { t: 'habitat', k: 'yaşam', slots: [[0, 0], [14, 9], [-15, -8], [18, 22], [-20, -24]] },
+    2: { t: 'solar', k: 'enerji', slots: [[26, -18], [38, -28], [22, -36], [48, -16], [34, -44]] },
+    3: { t: 'farm', k: 'yaşam', slots: [[6, 30], [-18, 34], [28, 36], [-32, 22], [8, 52]] },
+    4: { t: 'mine', k: 'endüstri', slots: [[-22, 16], [-38, 10], [-34, -12], [-46, 26], [-48, -2]] },
+    5: { t: 'water', k: 'yaşam', slots: [[38, -8], [52, 4], [48, -26], [60, -10], [34, 8]] },
+    6: { t: 'lab', k: 'bilim', slots: [[10, -26], [-8, -32], [-24, -36], [12, -46], [-12, -50]] },
+  };
 
   let builds = defaultBuilds;
 
-  if (backendBuildings && Array.isArray(backendBuildings) && backendBuildings.length > 0) {
-    const buildingTypePresets = {
-      1: { t: 'habitat', k: 'yaşam', x: 0, z: 0 },
-      2: { t: 'solar', k: 'enerji', x: 26, z: -18 },
-      3: { t: 'farm', k: 'yaşam', x: 6, z: 30 },
-      4: { t: 'mine', k: 'endüstri', x: -22, z: 16 },
-      5: { t: 'water', k: 'yaşam', x: 38, z: -8 },
-      6: { t: 'lab', k: 'bilim', x: 10, z: -26 },
-    };
+  if (backendSceneState && Array.isArray(backendSceneState.buildings) && backendSceneState.buildings.length > 0) {
+    builds = backendSceneState.buildings.map((b) => ({
+      id: b.id,
+      t: b.modelKey || 'habitat',
+      k: b.category || 'yaşam',
+      n: b.name,
+      lvl: b.level ?? 1,
+      hp: b.health ?? 100,
+      isActive: b.isActive !== false,
+      workers: b.workers ?? 0,
+      maxWorkers: b.maxWorkers ?? 4,
+      powerProduction: b.powerProduction ?? 0,
+      powerConsumption: b.powerConsumption ?? 0,
+      x: Number(b.x),
+      z: Number(b.z),
+    }));
 
+    if (!builds.some(b => b.t === 'rocket')) {
+      builds.push({ id: 99, t: 'rocket', n: 'Fırlatma Kulesi', x: 44, z: 22, k: 'endüstri', lvl: 1, hp: 100, isActive: true });
+    }
+  } else if (backendBuildings && Array.isArray(backendBuildings) && backendBuildings.length > 0) {
+    const typeCount = {};
     builds = backendBuildings.map((b) => {
-      const preset = buildingTypePresets[b.buildingType] || { t: 'habitat', k: 'yaşam', x: rnd(-20, 20), z: rnd(-20, 20) };
+      const idx = typeCount[b.buildingType] || 0;
+      typeCount[b.buildingType] = idx + 1;
+      const preset = BUILDING_SLOTS[b.buildingType] || { t: 'habitat', k: 'yaşam', slots: [[0, 0]] };
+      let coords;
+      if (idx < preset.slots.length) {
+        coords = preset.slots[idx];
+      } else {
+        const ang = (Number(b.buildingType) || 1) * 1.1 + idx * 0.65;
+        const rad = 54 + (idx - preset.slots.length) * 12;
+        coords = [Math.round(Math.cos(ang) * rad), Math.round(Math.sin(ang) * rad)];
+      }
       return {
         id: b.id,
         t: preset.t,
@@ -113,17 +150,18 @@ export function createColony(backendOverview = null, backendBuildings = null, ba
         n: b.name,
         lvl: b.level ?? 1,
         hp: b.health ?? 100,
-        x: preset.x,
-        z: preset.z,
+        isActive: b.isActive !== false,
+        workers: b.workers ?? 0,
+        maxWorkers: b.maxWorkers ?? 4,
+        powerProduction: b.powerProduction ?? 0,
+        powerConsumption: b.powerConsumption ?? 0,
+        x: coords[0],
+        z: coords[1],
       };
     });
 
-    // Keep rocket tower and auxiliary habitat if not present in backend
     if (!builds.some(b => b.t === 'rocket')) {
-      builds.push({ id: 99, t: 'rocket', n: 'Fırlatma Kulesi', x: 44, z: 22, k: 'endüstri', lvl: 1, hp: 100 });
-    }
-    if (!builds.some(b => b.n.includes('Habitat-2'))) {
-      builds.push({ id: 98, t: 'habitat', n: 'Habitat-2 Destek Ünitesi', x: 14, z: 9, k: 'yaşam', lvl: 1, hp: 88 });
+      builds.push({ id: 99, t: 'rocket', n: 'Fırlatma Kulesi', x: 44, z: 22, k: 'endüstri', lvl: 1, hp: 100, isActive: true });
     }
   }
 

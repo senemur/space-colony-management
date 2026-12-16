@@ -187,6 +187,7 @@ export const useNextSol = (colonyId: number = 1) => {
       queryClient.invalidateQueries({ queryKey: ['colonists'] });
       queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['research'] });
+      queryClient.invalidateQueries({ queryKey: ['colony-3d-state'] });
     },
   });
 };
@@ -280,6 +281,119 @@ export const usePerformColonyAction = (colonyId: number = 1) => {
       queryClient.invalidateQueries({ queryKey: ['colonists'] });
       queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['research'] });
+      queryClient.invalidateQueries({ queryKey: ['colony-3d-state'] });
+    },
+  });
+};
+
+// ===== 3D SCENE STATE API (GET /api/colonies/{id}/scene-state) =====
+export interface SceneBuildingDto {
+  id: number;
+  name: string;
+  buildingType: number;
+  modelKey: string;
+  category: string;
+  level: number;
+  health: number;
+  workers: number;
+  maxWorkers: number;
+  powerConsumption: number;
+  powerProduction: number;
+  isActive: boolean;
+  slotIndex: number;
+  x: number;
+  z: number;
+}
+
+export interface SceneWeatherDto {
+  condition: 'Calm' | 'DustStorm' | 'SolarStorm' | 'ColdSnap' | string;
+  label: string;
+  stormIntensity: number;
+  temperatureC: number;
+  activeEventTitle?: string | null;
+}
+
+export interface SceneMissionDto {
+  id: number;
+  name: string;
+  targetZone: string;
+  remainingSols: number;
+  durationInSols: number;
+  riskLevel: string;
+}
+
+export interface SceneRoverTelemetryDto {
+  roverName: string;
+  batteryPercent: number;
+  completedReconCount: number;
+  suggestedReconReward: number;
+}
+
+export interface Colony3DSceneState {
+  colonyId: number;
+  name: string;
+  commander: string;
+  location: string;
+  planet: string;
+  stats: ColonyStats;
+  buildings: SceneBuildingDto[];
+  weather: SceneWeatherDto;
+  activeMissions: SceneMissionDto[];
+  roverTelemetry: SceneRoverTelemetryDto;
+}
+
+export const fetchColony3DSceneState = async (colonyId: number = 1): Promise<Colony3DSceneState | null> => {
+  try {
+    const res = await axiosClient.get<Colony3DSceneState>(`/colonies/${colonyId}/scene-state`);
+    return res.data;
+  } catch {
+    return null;
+  }
+};
+
+export const useColony3DSceneState = (colonyId: number = 1) => {
+  return useQuery({
+    queryKey: ['colony-3d-state', colonyId],
+    queryFn: () => fetchColony3DSceneState(colonyId),
+    enabled: colonyId > 0,
+    staleTime: 1000 * 30,
+  });
+};
+
+// ===== COLONY SETTINGS UPDATE (PUT /api/colonies/{id}/settings) =====
+export interface UpdateColonySettingsRequest {
+  name: string;
+  commander: string;
+  description?: string;
+}
+
+export interface UpdatedColonySettingsResponse {
+  id: number;
+  name: string;
+  commander: string;
+  description: string;
+  updatedDate: string;
+}
+
+export const updateColonySettings = async (
+  colonyId: number,
+  payload: UpdateColonySettingsRequest
+): Promise<UpdatedColonySettingsResponse> => {
+  const res = await axiosClient.put<UpdatedColonySettingsResponse>(`/colonies/${colonyId}/settings`, {
+    colonyId,
+    ...payload,
+  });
+  return res.data;
+};
+
+export const useUpdateColonySettings = (colonyId: number = 1) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdateColonySettingsRequest) => updateColonySettings(colonyId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['colonies'] });
+      queryClient.invalidateQueries({ queryKey: ['colony', colonyId] });
+      queryClient.invalidateQueries({ queryKey: ['colony-3d-state', colonyId] });
     },
   });
 };

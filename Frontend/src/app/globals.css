@@ -927,3 +927,66 @@ body {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
 }
+
+/* ===== 3D MARS ROVER TELEMETRY HUD & STORM WEATHER ===== */
+.rover-hud {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  padding: 10px 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  background: rgba(18, 12, 10, 0.82);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  min-width: 310px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.rover-hud[hidden] {
+  display: none !important;
+}
+
+.rover-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.rover-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fde047;
+}
+
+.rover-speed {
+  font-size: 15px;
+  font-weight: 800;
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
+.rover-hud-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.weather.storm {
+  border-color: rgba(251, 146, 60, 0.75) !important;
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.35);
+}
+
+.weather.storm b {
+  color: #fdba74;
+}

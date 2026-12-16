@@ -177,6 +177,74 @@ public class PerformColonyActionCommand : IRequest<PerformColonyActionResponse>,
                     }
                     break;
 
+                case "roverrecon":
+                case "roversample":
+                case "rover":
+                    decimal reconMinerals = request.Amount > 0 ? request.Amount : 40m;
+                    stats.Minerals += reconMinerals;
+                    stats.Credits += 350m;
+                    response.ResourceType = "Minerals";
+                    response.ResourceGained = reconMinerals;
+
+                    string reconDetail = !string.IsNullOrWhiteSpace(request.Description)
+                        ? request.Description
+                        : "Yüzey krater anomalisi";
+
+                    var activeTechForRover = await technologyRepository.GetAsync(
+                        predicate: t => t.ColonyId == request.ColonyId && t.Status == ResearchStatus.InProgress,
+                        cancellationToken: cancellationToken
+                    );
+                    string techBonusText = string.Empty;
+                    if (activeTechForRover != null)
+                    {
+                        activeTechForRover.Progress = Math.Min(100m, activeTechForRover.Progress + 8m);
+                        if (activeTechForRover.Progress >= 100m)
+                        {
+                            activeTechForRover.Status = ResearchStatus.Completed;
+                            techBonusText = $" ve '{activeTechForRover.Name}' araştırması tamamlandı!";
+                        }
+                        else
+                        {
+                            techBonusText = $" · Araştırma +%8 ({activeTechForRover.Name})";
+                        }
+                        await technologyRepository.UpdateAsync(activeTechForRover);
+                    }
+
+                    response.Message = $"Rover keşif taraması tamamlandı ({reconDetail}): +{reconMinerals:0} t maden, +350 ₺ kredi{techBonusText}";
+
+                    await colonyEventRepository.AddAsync(new ColonyEvent(
+                        colonyId: request.ColonyId,
+                        sol: stats.Sol,
+                        title: "Rover Anomali Taraması",
+                        message: $"Mars Rover ekibi '{reconDetail}' bölgesinden numune topladı (+{reconMinerals:0} t maden, +350 ₺ kredi).",
+                        type: EventType.Success
+                    ));
+                    break;
+
+                case "rocketlaunch":
+                case "launchcargo":
+                case "launch":
+                    decimal creditGain = request.Amount > 0 ? request.Amount : 1800m;
+                    decimal energyCost = 20m;
+                    if (stats.Power >= energyCost)
+                    {
+                        stats.Power = Math.Max(0, stats.Power - energyCost);
+                    }
+                    stats.Credits += creditGain;
+                    stats.SafetyScore = Math.Min(100, stats.SafetyScore + 2);
+                    response.ResourceType = "Credits";
+                    response.ResourceGained = creditGain;
+                    response.Message = $"Yörünge kargo roketi başarıyla fırlatıldı! +{creditGain:0} ₺ kredi kazanıldı (-{energyCost:0} kW ateşleme enerjisi).";
+
+                    await colonyEventRepository.AddAsync(new ColonyEvent(
+                        colonyId: request.ColonyId,
+                        sol: stats.Sol,
+                        title: "Kargo Roketi Fırlatıldı",
+                        message: $"Fırlatma kulesinden yörüngeye kargo sevkiyatı yapıldı. Koloni bütçesine +{creditGain:0} ₺ kredi aktarıldı.",
+                        type: EventType.Success
+                    ));
+                    break;
+
                 default:
                     response.Message = $"{request.ActionType} operasyonu başarıyla gerçekleştirildi.";
                     break;

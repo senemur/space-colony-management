@@ -96,6 +96,45 @@ public class PerformColonyActionTests
     }
 
     [Fact]
+    public async Task Handle_WhenRoverRecon_ShouldIncreaseMineralsAndCredits()
+    {
+        var command = new PerformColonyActionCommand
+        {
+            ColonyId = 1,
+            ActionType = "RoverRecon",
+            Amount = 45m,
+            Description = "Kuzey Krater Bazalt Damarı"
+        };
+
+        var response = await _handler.Handle(command, CancellationToken.None);
+
+        Assert.NotNull(response);
+        Assert.True(response.Success);
+        Assert.Equal("Minerals", response.ResourceType);
+        Assert.Equal(45m, response.ResourceGained);
+        Assert.Contains("Rover keşif taraması", response.Message);
+    }
+
+    [Fact]
+    public async Task Handle_WhenRocketLaunch_ShouldAwardCreditsAndLogEvent()
+    {
+        var command = new PerformColonyActionCommand
+        {
+            ColonyId = 1,
+            ActionType = "RocketLaunch",
+            Amount = 1800m
+        };
+
+        var response = await _handler.Handle(command, CancellationToken.None);
+
+        Assert.NotNull(response);
+        Assert.True(response.Success);
+        Assert.Equal("Credits", response.ResourceType);
+        Assert.Equal(1800m, response.ResourceGained);
+        Assert.Contains("kargo roketi", response.Message);
+    }
+
+    [Fact]
     public async Task Handle_WhenColonyDoesNotExist_ShouldThrowBusinessException()
     {
         var command = new PerformColonyActionCommand

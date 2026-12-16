@@ -4,6 +4,8 @@ using Application.Features.Colonies.Commands.Create;
 using Application.Features.Colonies.Commands.NextSol;
 using Application.Features.Colonies.Commands.PerformAction;
 using Application.Features.Colonies.Commands.ProcessOfflineProgress;
+using Application.Features.Colonies.Commands.UpdateSettings;
+using Application.Features.Colonies.Queries.Get3DSceneState;
 using Application.Features.Colonies.Queries.GetOverview;
 using Microsoft.AspNetCore.Mvc;
 
@@ -68,6 +70,26 @@ public class ColoniesController : BaseController
     {
         command.ColonyId = id;
         PerformColonyActionResponse result = await Mediator.Send(command);
+        return Ok(result);
+    }
+
+    [HttpGet("{id}/scene-state")]
+    public async Task<IActionResult> Get3DSceneState([FromRoute] int id)
+    {
+        GetColony3DSceneStateResponse result = await Mediator.Send(
+            new GetColony3DSceneStateQuery { ColonyId = id }
+        );
+        return Ok(result);
+    }
+
+    [HttpPut("{id}/settings")]
+    public async Task<IActionResult> UpdateSettings(
+        [FromRoute] int id,
+        [FromBody] UpdateColonySettingsCommand command
+    )
+    {
+        command.ColonyId = id;
+        UpdatedColonySettingsResponse result = await Mediator.Send(command);
         return Ok(result);
     }
 }

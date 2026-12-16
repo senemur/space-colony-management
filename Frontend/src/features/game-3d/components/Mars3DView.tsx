@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { initMars3D } from '../engine/mars3d';
-import { useColonyById } from '@/features/colony/api/colonyApi';
+import { useColonyById, useColony3DSceneState } from '@/features/colony/api/colonyApi';
 import { useBuildings } from '@/features/buildings/api/buildingsApi';
 import { useColonists } from '@/features/colonists/api/colonistsApi';
 import { useActiveColony } from '@/features/colony/context/ColonyContext';
@@ -12,9 +12,15 @@ import BuildingInspectPanel from './BuildingInspectPanel';
 export default function Mars3DView() {
   const { activeColonyId, activeColony, activeZone } = useActiveColony();
   const { data: colonyOverview } = useColonyById(activeColonyId);
+  const { data: sceneState } = useColony3DSceneState(activeColonyId);
   const { data: buildings } = useBuildings(activeColonyId);
   const { data: colonists } = useColonists(activeColonyId);
-  const [currentBuilding, setCurrentBuilding] = useState<{ name: string; id?: number } | null>(null);
+  const [currentBuilding, setCurrentBuilding] = useState<{
+    name: string;
+    id?: number;
+    level?: number;
+    isActive?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     // Run the full 3D Mars scene simulation engine connected with backend data
@@ -23,7 +29,9 @@ export default function Mars3DView() {
       initialColony: colonyOverview,
       initialBuildings: buildings,
       initialColonists: colonists,
-      onEnterBuilding: (b: { name: string; id?: number }) => setCurrentBuilding(b),
+      initialSceneState: sceneState,
+      onEnterBuilding: (b: { name: string; id?: number; level?: number; isActive?: boolean }) =>
+        setCurrentBuilding(b),
       onExitBuilding: () => {
         setCurrentBuilding(null);
         if (typeof document !== 'undefined') {
@@ -38,7 +46,7 @@ export default function Mars3DView() {
     return () => {
       if (cleanup) cleanup();
     };
-  }, [activeColonyId, colonyOverview, buildings, colonists]);
+  }, [activeColonyId, colonyOverview, buildings, colonists, sceneState]);
 
   const handleExitBuilding = () => {
     if (typeof window !== 'undefined') {
@@ -123,6 +131,15 @@ export default function Mars3DView() {
           <small>Koloni tüketimi</small>
         </div>
         <div className="spacer"></div>
+        <button className="hud-chip glass cam-chip" id="roverBtn" title="Mars Rover Sürüş Modu (R)">
+          🚙 Rover
+        </button>
+        <button className="hud-chip glass cam-chip" id="rocketBtn" title="Yörünge Kargo Roketi Fırlat">
+          🚀 Fırlat
+        </button>
+        <button className="hud-chip glass cam-chip" id="audioBtn" title="Ses Aç/Kapat">
+          🔊
+        </button>
         <button className="hud-chip glass cam-chip" id="camMode" title="Kamera modu (V)">
           FPS
         </button>
@@ -138,6 +155,18 @@ export default function Mars3DView() {
         </Link>
       </div>
 
+      {/* ===== ROVER TELEMETRİ HUD ===== */}
+      <div className="rover-hud glass" id="roverHud" hidden>
+        <div className="rover-hud-top">
+          <span className="rover-badge">🚙 MARS ROVER SÜRÜŞ MODU</span>
+          <strong className="rover-speed" id="roverSpeed">0 km/h</strong>
+        </div>
+        <div className="rover-hud-sub">
+          <span id="roverRadar">En yakın anomali taranıyor...</span>
+          <span id="roverLights">Far: AÇIK (L)</span>
+        </div>
+      </div>
+
       {/* ===== İÇ MEKÂN GÖREV PANELİ ===== */}
       <div className="taskpanel glass" id="taskpanel" hidden></div>
 
@@ -146,6 +175,8 @@ export default function Mars3DView() {
         <BuildingInspectPanel
           buildingName={currentBuilding.name}
           buildingId={currentBuilding.id}
+          buildingLevel={currentBuilding.level}
+          buildingActive={currentBuilding.isActive}
           colonyId={activeColonyId}
           onExitBuilding={handleExitBuilding}
         />
@@ -279,6 +310,14 @@ export default function Mars3DView() {
             <div>
               <kbd>F</kbd>
               <span>Mürettebatı Takip Et</span>
+            </div>
+            <div>
+              <kbd>R</kbd>
+              <span>Mars Rover Sür / İn</span>
+            </div>
+            <div>
+              <kbd>L</kbd>
+              <span>Rover Farlarını Aç / Kapat</span>
             </div>
             <div>
               <kbd>H</kbd>

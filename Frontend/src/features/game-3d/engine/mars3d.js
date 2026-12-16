@@ -1,6 +1,13 @@
 import * as THREE from "three";
 import { createColony, BUILD_DEFS, COLOR, rnd, irnd, clamp, fmt } from "./colonyData.js";
 import { buildInterior } from "./interiors.js";
+import {
+  applyBuildingLevelVisuals,
+  createMarsRover,
+  createSurfaceAnomalies,
+  createRocketLaunchController,
+} from "./roverAndEffects.js";
+import { MarsSoundEngine, loadVisualAudioSettings, saveVisualAudioSettings } from "./soundEngine";
 import { performColonyAction } from "@/features/colony/api/colonyApi";
 import { axiosClient } from "@/shared/api/axiosClient";
 
@@ -10,6 +17,7 @@ export function initMars3D(options = {}) {
     initialColony = null,
     initialBuildings = null,
     initialColonists = null,
+    initialSceneState = null,
     onColonyAction = null,
     onEnterBuilding = null,
     onExitBuilding = null,
@@ -23,8 +31,37 @@ export function initMars3D(options = {}) {
     listeners.push({ target, event, handler });
   };
 
+  // Procedural Web Audio Sound Engine & User Visual Preferences
+  const soundEngine = new MarsSoundEngine();
+  let visualPrefs = loadVisualAudioSettings();
+  let weatherState = initialSceneState?.weather || {
+    condition: "Calm",
+    label: "Sakin · görüş iyi",
+    stormIntensity: 0,
+    temperatureC: -63,
+    activeEventTitle: null,
+  };
+  let activeMissions = initialSceneState?.activeMissions || [];
+
   const WORLD = 260;
-  const colony = createColony(initialColony, initialBuildings, initialColonists);
+  const colony = createColony(initialColony, initialBuildings, initialColonists, initialSceneState);
+
+  function updateWeatherHud() {
+    if ($("#weather b")) {
+      const temp =
+        weatherState?.temperatureC !== undefined
+          ? Number(weatherState.temperatureC)
+          : -63 - Math.sin(colony.sol / 18) * 12;
+      $("#weather b").textContent = `${temp.toFixed(0)}°C`;
+    }
+    if ($("#weather small")) {
+      $("#weather small").textContent = weatherState?.label || "Sakin · görüş iyi";
+    }
+    const wEl = $("#weather");
+    if (wEl) {
+      wEl.classList.toggle("storm", (weatherState?.stormIntensity || 0) > 0.4);
+    }
+  }
 
   function updateTopHud() {
     const seasons = ["İlkbahar", "Yaz", "Sonbahar", "Kış"];
@@ -36,22 +73,34 @@ export function initMars3D(options = {}) {
     if ($("#o2bar i")) $("#o2bar i").style.width = colony.res.oksijen.v + "%";
     if ($("#su")) $("#su").textContent = fmt(colony.res.su.v) + " L";
     if ($("#pwr")) $("#pwr").textContent = fmt(colony.res.enerji.v) + " kWh";
-    if ($("#weather b"))
-      $("#weather b").textContent = `${(-63 - Math.sin(colony.sol / 18) * 12).toFixed(0)}°C`;
+    updateWeatherHud();
   }
 
-  // Background fetch to sync with backend if initial data was null or needs sync
+  // Background fetch to sync with backend 3D scene-state (stats, weather, active missions)
   (async () => {
     try {
-      const overviewRes = await axiosClient.get(`/colonies/overview?id=${colonyId}`);
-      if (overviewRes?.data?.stats) {
-        const stats = overviewRes.data.stats;
-        colony.sol = stats.sol;
-        colony.res.besin.v = Number(stats.food);
-        colony.res.su.v = Number(stats.water);
-        colony.res.enerji.v = Number(stats.power);
-        colony.res.oksijen.v = Number(stats.oxygen);
-        colony.res.parca.v = Number(stats.minerals);
+      const sceneRes = await axiosClient.get(`/colonies/${colonyId}/scene-state`);
+      if (sceneRes?.data) {
+        const st = sceneRes.data;
+        if (st.stats) {
+          colony.sol = st.stats.sol;
+          colony.res.besin.v = Number(st.stats.food);
+          colony.res.su.v = Number(st.stats.water);
+          colony.res.enerji.v = Number(st.stats.power);
+          colony.res.oksijen.v = Number(st.stats.oxygen);
+          colony.res.parca.v = Number(st.stats.minerals);
+        }
+        if (st.weather) {
+          weatherState = st.weather;
+          soundEngine.setEnvironment(!!player.inside, weatherState.stormIntensity || 0);
+          if ((weatherState.stormIntensity || 0) > 0.5) {
+            soundEngine.playWarning();
+            toast(`⚠️ <b>${weatherState.activeEventTitle || "Mars Fırtınası"}</b> aktif! Görüş mesafesi düştü.`, "warn");
+          }
+        }
+        if (Array.isArray(st.activeMissions)) {
+          activeMissions = st.activeMissions;
+        }
         updateTopHud();
       }
     } catch {
@@ -59,9 +108,9 @@ export function initMars3D(options = {}) {
     }
   })();
 
-  async function triggerColonyAction(actionType, amount = 0, buildingId = null) {
+  async function triggerColonyAction(actionType, amount = 0, buildingId = null, description = null) {
     try {
-      const res = await performColonyAction(colonyId, actionType, amount, buildingId);
+      const res = await performColonyAction(colonyId, actionType, amount, buildingId, description);
       if (res && res.stats) {
         colony.sol = res.stats.sol;
         colony.res.besin.v = Number(res.stats.food);
@@ -99,12 +148,14 @@ export function initMars3D(options = {}) {
   const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 900);
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: false,
+    antialias: visualPrefs.graphicsQuality === "high",
     powerPreference: "high-performance",
   });
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-  renderer.shadowMap.enabled = true;
+  const pixelCap =
+    visualPrefs.graphicsQuality === "low" ? 1 : visualPrefs.graphicsQuality === "high" ? 2 : 1.5;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelCap));
+  renderer.shadowMap.enabled = visualPrefs.graphicsQuality !== "low";
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -401,6 +452,15 @@ export function initMars3D(options = {}) {
       emissive: 0x2a6f9e,
       emissiveIntensity: 0.9,
       roughness: 0.3,
+    }),
+    water: new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.45,
+      roughness: 0.14,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.78,
     }),
   };
   function box(w, h, d, mat, x = 0, y = 0, z = 0) {
@@ -718,19 +778,23 @@ export function initMars3D(options = {}) {
     const builder = BUILDERS[b.t] || BUILDERS.habitat;
     const g = builder();
     g.position.set(b.x, terrainHeight(b.x, b.z), b.z);
-    g.rotation.y = rnd(0, Math.PI * 2);
+    g.rotation.y = ((b.id || 1) * 1.37) % (Math.PI * 2);
+    applyBuildingLevelVisuals(g, b);
     g.userData = { kind: "build", ref: b };
     g.traverse((o) => {
-      o.userData = g.userData;
+      if (!o.userData?.isLevelBadge && !o.userData?.isStatusBeacon && !o.userData?.isTierRing) {
+        o.userData = g.userData;
+      }
     });
     scene.add(g);
     buildMeshes.push(g);
+    const glowColor = b.isActive === false ? 0xff4444 : new THREE.Color(COLOR[b.k] || "#e2703a");
     const glow = new THREE.Mesh(
-      new THREE.CircleGeometry(6, 24),
+      new THREE.CircleGeometry(6 + (b.lvl || 1) * 0.45, 24),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(COLOR[b.k]),
+        color: glowColor,
         transparent: true,
-        opacity: 0.13,
+        opacity: b.isActive === false ? 0.08 : 0.14 + Math.min(0.12, (b.lvl || 1) * 0.02),
         depthWrite: false,
       }),
     );
@@ -769,6 +833,144 @@ export function initMars3D(options = {}) {
       if (interior.slots.bed.length) habitats.push(entry);
     }
   });
+
+  // ===== 3D MARS ROVER, SURFACE ANOMALIES & ROCKET LAUNCH CONTROLLER =====
+  const roverName = initialSceneState?.roverTelemetry?.roverName || `Pato-${colonyId + 1}`;
+  const rover = createMarsRover(scene, -9.5, 13.5, terrainHeight, roverName);
+  const anomalies = createSurfaceAnomalies(scene, terrainHeight, 5);
+  const rocketMesh = buildMeshes.find((m) => m.userData?.ref?.t === "rocket") || null;
+  const rocketController = createRocketLaunchController(scene, rocketMesh);
+
+  function updateRoverHud() {
+    const hud = $("#roverHud");
+    if (!hud) return;
+    hud.hidden = !rover.occupied;
+    if (!rover.occupied) return;
+    const kmh = Math.abs(rover.speed * 3.6).toFixed(0);
+    if ($("#roverSpeed")) $("#roverSpeed").textContent = `${kmh} km/h`;
+    if ($("#roverLights")) $("#roverLights").textContent = rover.headlightsOn ? "Far: AÇIK (L)" : "Far: KAPALI (L)";
+
+    // Find nearest anomaly distance
+    let nearest = null;
+    let minD = Infinity;
+    for (const a of anomalies.list) {
+      if (a.collected) continue;
+      const d = Math.hypot(a.x - rover.x, a.z - rover.z);
+      if (d < minD) {
+        minD = d;
+        nearest = a;
+      }
+    }
+    if ($("#roverRadar")) {
+      $("#roverRadar").textContent = nearest
+        ? `En yakın anomali: ${Math.round(minD)} m (${nearest.name})`
+        : "Tüm anomaliler tarandı";
+    }
+  }
+
+  function enterRover() {
+    if (player.inside || rover.occupied) return;
+    soundEngine.init();
+    rover.occupied = true;
+    playerAvatar.root.visible = false;
+    soundEngine.playAirlock(true);
+    updateRoverHud();
+    const roverBtn = $("#roverBtn");
+    if (roverBtn) roverBtn.classList.add("on");
+    toast(
+      `🚙 <b>${rover.name}</b> sürüş moduna geçildi! <kbd>WASD</kbd> sür · <kbd>Shift</kbd> turbo · <kbd>L</kbd> farlar · <kbd>E</kbd> anomali tara · <kbd>R</kbd> in`,
+      "ok",
+    );
+  }
+
+  function exitRover() {
+    if (!rover.occupied) return;
+    rover.occupied = false;
+    rover.speed = 0;
+    soundEngine.updateRoverMotor(false, 0);
+    soundEngine.playAirlock(false);
+    // Place player safely to the side of the rover
+    const sideX = rover.x + Math.cos(rover.yaw) * 3.2;
+    const sideZ = rover.z - Math.sin(rover.yaw) * 3.2;
+    player.pos.set(sideX, terrainHeight(sideX, sideZ), sideZ);
+    player.yaw = rover.yaw;
+    player.vy = 0;
+    updateRoverHud();
+    const roverBtn = $("#roverBtn");
+    if (roverBtn) roverBtn.classList.remove("on");
+    toast(`🚙 <b>${rover.name}</b> park edildi`, "warn");
+  }
+
+  function toggleRover(forceTeleport = false) {
+    if (player.inside) {
+      exitInterior();
+    }
+    if (rover.occupied) {
+      exitRover();
+      return;
+    }
+    const dist = Math.hypot(rover.x - player.pos.x, rover.z - player.pos.z);
+    if (dist <= 7.5 || forceTeleport) {
+      enterRover();
+    } else {
+      toast(`🚙 <b>${rover.name}</b> ${Math.round(dist)} m uzakta — yaklaş veya üstteki Rover butonuna bas`, "warn");
+    }
+  }
+
+  function nearAnomaly() {
+    const px = rover.occupied ? rover.x : player.pos.x;
+    const pz = rover.occupied ? rover.z : player.pos.z;
+    let best = null;
+    let bestD = rover.occupied ? 9.5 : 6.0;
+    for (const a of anomalies.list) {
+      if (a.collected) continue;
+      const d = Math.hypot(a.x - px, a.z - pz);
+      if (d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  function scanAnomaly(a) {
+    if (!a || a.collected) return;
+    a.collected = true;
+    a.group.visible = false;
+    soundEngine.playTaskComplete();
+    gain("parça", a.reward);
+    triggerColonyAction("RoverRecon", a.reward, null, a.name);
+    toast(
+      `💎 <b>${a.name}</b> tarandı! +${a.reward} t maden, +350 ₺ kredi & araştırma verisi aktarıldı`,
+      "ok",
+    );
+    // Spawn a fresh anomaly elsewhere after a short delay
+    setTimeout(() => {
+      anomalies.relocate(a);
+    }, 12000);
+  }
+
+  function triggerRocketLaunchSequence(callBackend = true) {
+    if (!rocketMesh) {
+      toast("Bu kolonide fırlatma kulesi bulunamadı.", "warn");
+      return;
+    }
+    if (rocketController.launching) {
+      toast("🚀 Roket zaten yörünge görevinde!", "warn");
+      return;
+    }
+    if (player.inside) {
+      exitInterior();
+    }
+    soundEngine.init();
+    const started = rocketController.triggerLaunch();
+    if (!started) return;
+    soundEngine.playRocketLaunch();
+    toast("🚀 <b>3... 2... 1... ATEŞLEME!</b> Kargo roketi yörüngeye fırlatılıyor!", "ok");
+    if (callBackend) {
+      triggerColonyAction("RocketLaunch", 1800, rocketMesh.userData?.ref?.id || null, "Yörünge Kargo Sevkiyatı");
+    }
+  }
 
   const SUIT = {
     white: new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.55, metalness: 0.12 }),
@@ -1273,8 +1475,10 @@ export function initMars3D(options = {}) {
     // Also switch left panel to show task list, not roster
     const roster = $("#roster");
     if (roster) roster.classList.add("collapsed");
+    soundEngine.playAirlock(true);
+    soundEngine.setEnvironment(true, weatherState?.stormIntensity || 0);
     toast(`<b>${h.b.n}</b> içeri girdin · ${h.hint} · <kbd>Q</kbd> ile dışarı çık`, "ok");
-    if (onEnterBuilding) onEnterBuilding({ name: h.b.n, id: h.b.id, type: h.type });
+    if (onEnterBuilding) onEnterBuilding({ name: h.b.n, id: h.b.id, type: h.type, level: h.b.lvl, isActive: h.b.isActive !== false });
   }
 
   function exitInterior() {
@@ -1317,6 +1521,8 @@ export function initMars3D(options = {}) {
     // Restore scene background and fog
     scene.background = null;
     scene.fog = new THREE.Fog(0xb8603a, 120, 420);
+    soundEngine.playAirlock(false);
+    soundEngine.setEnvironment(false, weatherState?.stormIntensity || 0);
     // Refresh right panel so button changes back to 'İçeri gir'
     showInspectBuild(h.b);
     // Restore roster panel
@@ -1360,6 +1566,7 @@ export function initMars3D(options = {}) {
     lastX = 0,
     lastY = 0;
   const onMD = (e) => {
+    soundEngine.init();
     if (locked && e.button === 2) {
       document.exitPointerLock();
       return;
@@ -1400,6 +1607,8 @@ export function initMars3D(options = {}) {
     "KeyE",
     "KeyQ",
     "KeyF",
+    "KeyR",
+    "KeyL",
     "KeyV",
     "KeyH",
     "ShiftLeft",
@@ -1418,9 +1627,10 @@ export function initMars3D(options = {}) {
       e.target.tagName === "TEXTAREA"
     )
       return;
+    soundEngine.init();
     keys[e.code] = true;
     if (GAME_CODES.has(e.code)) e.preventDefault();
-    if (e.code === "Space" && !player.inside) {
+    if (e.code === "Space" && !player.inside && !rover.occupied) {
       if (player.onGround) {
         player.vy = 6.2;
         player.onGround = false;
@@ -1430,9 +1640,18 @@ export function initMars3D(options = {}) {
       interact();
       taskHolding = true;
     }
+    if (e.code === "KeyR") toggleRover(false);
+    if (e.code === "KeyL" && rover.occupied) {
+      rover.headlightsOn = !rover.headlightsOn;
+      updateRoverHud();
+      toast(`🔦 Rover farları ${rover.headlightsOn ? "açıldı" : "kapatıldı"}`, "ok");
+    }
     if (e.code === "KeyF") toggleFollow();
     if (e.code === "KeyV") toggleCam();
-    if (e.code === "KeyQ") exitInterior();
+    if (e.code === "KeyQ") {
+      if (rover.occupied) exitRover();
+      else exitInterior();
+    }
     if (e.code === "KeyH") {
       const helpOverlay = $("#helpOverlay");
       if (helpOverlay) {
@@ -1506,6 +1725,30 @@ export function initMars3D(options = {}) {
   }
 
   function updatePlayer(dt) {
+    // If driving the Mars Rover, delegate movement & chase camera to Rover
+    if (rover.occupied) {
+      rover.update(dt, keys, touch.move, terrainHeight, WORLD);
+      player.pos.set(rover.x, rover.y + 1.5, rover.z);
+      player.yaw = rover.yaw;
+      playerAvatar.root.visible = false;
+
+      const back = new THREE.Vector3(Math.sin(rover.yaw), 0, Math.cos(rover.yaw));
+      const desiredCam = new THREE.Vector3(rover.x, rover.y + 4.4, rover.z).addScaledVector(back, 9.2);
+      desiredCam.y = Math.max(desiredCam.y, terrainHeight(desiredCam.x, desiredCam.z) + 1.8);
+      camera.position.lerp(desiredCam, Math.min(1, dt * 8));
+      const lookAtPos = new THREE.Vector3(
+        rover.x - Math.sin(rover.yaw) * 6,
+        rover.y + 1.8,
+        rover.z - Math.cos(rover.yaw) * 6,
+      );
+      camera.lookAt(lookAtPos);
+      soundEngine.updateRoverMotor(true, Math.abs(rover.speed) / rover.maxSpeed);
+      return;
+    } else {
+      rover.update(dt, {}, null, terrainHeight, WORLD);
+      soundEngine.updateRoverMotor(false, 0);
+    }
+
     const fwd =
       (keys["KeyW"] || keys["ArrowUp"] ? 1 : 0) -
       (keys["KeyS"] || keys["ArrowDown"] ? 1 : 0) -
@@ -1559,6 +1802,9 @@ export function initMars3D(options = {}) {
 
     const moving = player.vel.lengthSq() > 1;
     bob += dt * (moving ? (sprint && !player.inside ? 13 : 9) : 0);
+    if (moving && player.onGround) {
+      soundEngine.playFootstep(sprint && !player.inside);
+    }
 
     playerAvatar.root.position.set(player.pos.x, player.pos.y, player.pos.z);
     if (moving) {
@@ -1636,18 +1882,36 @@ export function initMars3D(options = {}) {
       if (!ud) continue;
       if (ud.kind === "terrain" || ud.kind === "rock") return null;
       if (ud.kind === "interior" || ud.kind === "task") return null;
-      if (ud.kind === "crew" || ud.kind === "build") return ud;
+      if (ud.kind === "crew" || ud.kind === "build" || ud.kind === "rover") return ud;
     }
     return null;
   }
 
   function interact() {
     if (player.inside) return;
+
+    // 1. Check nearby geological anomaly (works both in Rover and on foot!)
+    const anom = nearAnomaly();
+    if (anom) {
+      scanAnomaly(anom);
+      return;
+    }
+
+    if (rover.occupied) return;
+
+    // 2. Check nearby building door
     const h = nearDoor();
     if (h) {
       enterInterior(h);
       return;
     }
+
+    // 3. Check if looking at the Rover
+    if (hovered?.kind === "rover") {
+      toggleRover(false);
+      return;
+    }
+
     if (!hovered) return;
     if (hovered.kind === "crew") {
       const a = astrons.find((x) => x.crew === hovered.ref);
@@ -2006,6 +2270,7 @@ export function initMars3D(options = {}) {
     const h = player.inside;
     if (!h) return;
     const b = h.b;
+    soundEngine.playTaskComplete();
     switch (task.effect) {
       case "plot": {
         const p = h.planters[task.planter];
@@ -2125,8 +2390,7 @@ export function initMars3D(options = {}) {
         break;
       case "launch":
         b.lvl = Math.min(9, b.lvl + 1);
-        triggerColonyAction("RepairBuilding", 50, b.id);
-        toast(`<b>Fırlatma telemetrisi hazır!</b> Kule Bütünlüğü Yenilendi`, "ok");
+        triggerRocketLaunchSequence(true);
         break;
       case "water_pump":
         gain("su", 180);
@@ -2164,13 +2428,19 @@ export function initMars3D(options = {}) {
   }
 
   function updateHover() {
-    const hit = player.inside ? null : pickFromCenter();
+    const hit = player.inside || rover.occupied ? null : pickFromCenter();
     hovered = hit;
-    const h = player.inside ? null : nearDoor();
+    const h = player.inside || rover.occupied ? null : nearDoor();
+    const anom = player.inside ? null : nearAnomaly();
+    const nearRover =
+      !player.inside && !rover.occupied && Math.hypot(rover.x - player.pos.x, rover.z - player.pos.z) < 7.5;
     taskTarget = player.inside ? pickTask() : null;
     const key =
-      (hit ? hit.kind + (hit.ref.name ?? hit.ref.n ?? "") : "") +
+      (hit ? hit.kind + (hit.ref?.name ?? hit.ref?.n ?? hit.name ?? "") : "") +
       (h ? "D" : "") +
+      (anom ? "A" + anom.id : "") +
+      (nearRover ? "R" : "") +
+      (rover.occupied ? "DRV" : "") +
       (player.inside ? "I" + (taskTarget ? taskTarget.id : "") : "");
     if (key === lastHoverKey) return;
     lastHoverKey = key;
@@ -2178,21 +2448,31 @@ export function initMars3D(options = {}) {
     renderTaskBar();
 
     const crosshair = $("#crosshair");
-    if (crosshair) crosshair.classList.toggle("active", !!hit || !!h || !!taskTarget);
+    if (crosshair) crosshair.classList.toggle("active", !!hit || !!h || !!taskTarget || !!anom);
 
     const hint = $("#hint");
     if (hint) {
-      hint.innerHTML = player.inside
-        ? taskTarget
-          ? `<b>${taskTarget.label}</b> — <kbd>E</kbd> basılı tut (${taskTarget.rewardText || taskTarget.hint || ""}) · <kbd>Q</kbd> çıkış`
-          : `<b>${player.inside.b.n}</b> içindesin · Yerdeki mavi halkaya yaklaş ve bak · <kbd>Q</kbd> çıkış`
-        : h
-          ? `<b>${h.b.n}</b> kapısı — <kbd>E</kbd> ile içeri gir (${h.hint})`
-          : hit
-            ? hit.kind === "crew"
-              ? `<b>${hit.ref.name}</b> · ${hit.ref.role} — etkileşim için <kbd>E</kbd>`
-              : `<b>${hit.ref.n}</b> · ${BUILD_DEFS[hit.ref.t]?.name || "Bina"} — <kbd>E</kbd> ile incele`
-            : "Yürü: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · Koş: <kbd>Shift</kbd> · Kamera: <kbd>V</kbd> · Etkileşim: <kbd>E</kbd>";
+      hint.innerHTML = rover.occupied
+        ? anom
+          ? `💎 <b>${anom.name}</b> menzilde — <kbd>E</kbd> ile tara (+${anom.reward} t maden) · <kbd>R</kbd> in`
+          : `🚙 <b>${rover.name}</b> Sürüşü: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · Turbo: <kbd>Shift</kbd> · Far: <kbd>L</kbd> · İn: <kbd>R</kbd>`
+        : player.inside
+          ? taskTarget
+            ? `<b>${taskTarget.label}</b> — <kbd>E</kbd> basılı tut (${taskTarget.rewardText || taskTarget.hint || ""}) · <kbd>Q</kbd> çıkış`
+            : `<b>${player.inside.b.n}</b> içindesin · Yerdeki mavi halkaya yaklaş ve bak · <kbd>Q</kbd> çıkış`
+          : anom
+            ? `💎 <b>${anom.name}</b> — <kbd>E</kbd> ile numune tara (+${anom.reward} t maden)`
+            : nearRover
+              ? `🚙 <b>${rover.name}</b> Mars Rover — <kbd>R</kbd> ile sürüş moduna geç`
+              : h
+                ? `<b>${h.b.n}</b> kapısı — <kbd>E</kbd> ile içeri gir (${h.hint})`
+                : hit
+                  ? hit.kind === "crew"
+                    ? `<b>${hit.ref.name}</b> · ${hit.ref.role} — etkileşim için <kbd>E</kbd>`
+                    : hit.kind === "rover"
+                      ? `🚙 <b>${hit.name}</b> — <kbd>R</kbd> ile sürüş moduna geç`
+                      : `<b>${hit.ref.n}</b> · ${BUILD_DEFS[hit.ref.t]?.name || "Bina"} (Sv ${hit.ref.lvl}) — <kbd>E</kbd> ile incele`
+                  : "Yürü: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · Rover: <kbd>R</kbd> · Kamera: <kbd>V</kbd> · Etkileşim: <kbd>E</kbd>";
     }
   }
 
@@ -2482,11 +2762,61 @@ export function initMars3D(options = {}) {
 
   // Release pointer lock when interacting with HUD buttons
   $$(
-    ".act, .pitem, #insClose, #cmdSend, #rosterToggle, .cam-chip, .hud-btn, #helpBtn, #tpClose",
+    ".act, .pitem, #insClose, #cmdSend, #rosterToggle, .cam-chip, .hud-btn, #helpBtn, #tpClose, #audioBtn, #roverBtn, #rocketBtn",
   ).forEach((el) => {
     addEvt(el, "mousedown", () => {
       if (locked) document.exitPointerLock();
     });
+  });
+
+  // Audio mute toggle, Rover quick-board, Rocket quick-launch & Settings sync
+  const audioBtn = $("#audioBtn");
+  function syncAudioBtn() {
+    if (!audioBtn) return;
+    const muted = soundEngine.isMuted();
+    audioBtn.textContent = muted ? "🔇" : "🔊";
+    audioBtn.classList.toggle("on", !muted);
+    audioBtn.title = muted ? "Sesi Aç" : "Sesi Kapat";
+  }
+  syncAudioBtn();
+  if (audioBtn) {
+    addEvt(audioBtn, "click", () => {
+      soundEngine.init();
+      const nextMuted = !soundEngine.isMuted();
+      soundEngine.setMuted(nextMuted);
+      saveVisualAudioSettings({ muted: nextMuted });
+      syncAudioBtn();
+    });
+  }
+
+  const roverBtn = $("#roverBtn");
+  if (roverBtn) {
+    addEvt(roverBtn, "click", () => toggleRover(true));
+  }
+
+  const rocketBtn = $("#rocketBtn");
+  if (rocketBtn) {
+    addEvt(rocketBtn, "click", () => triggerRocketLaunchSequence(true));
+  }
+
+  addEvt(window, "scm-settings-changed", (e) => {
+    const prefs = e.detail;
+    if (!prefs) return;
+    visualPrefs = prefs;
+    soundEngine.setVolume(prefs.volume);
+    soundEngine.setMuted(prefs.muted);
+    syncAudioBtn();
+    const cap = prefs.graphicsQuality === "low" ? 1 : prefs.graphicsQuality === "high" ? 2 : 1.5;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, cap));
+    renderer.shadowMap.enabled = prefs.graphicsQuality !== "low";
+  });
+
+  addEvt(window, "scm-rocket-launch", () => {
+    triggerRocketLaunchSequence(true);
+  });
+
+  addEvt(window, "scm-building-upgraded", () => {
+    soundEngine.playUpgradeFanfare();
   });
 
   const mm = $("#minimap");
@@ -2520,13 +2850,34 @@ export function initMars3D(options = {}) {
 
     buildMeshes.forEach((b) => {
       const [bx, by] = toMM(b.position.x, b.position.z);
-      mctx.fillStyle = COLOR[b.userData.ref.k];
-      mctx.globalAlpha = hovered?.ref === b.userData.ref ? 1 : 0.8;
+      mctx.fillStyle = b.userData.ref.isActive === false ? "#ff5c5c" : COLOR[b.userData.ref.k];
+      mctx.globalAlpha = hovered?.ref === b.userData.ref ? 1 : 0.85;
       mctx.beginPath();
-      mctx.arc(bx, by, 5, 0, Math.PI * 2);
+      mctx.arc(bx, by, 4.5 + Math.min(2.5, (b.userData.ref.lvl || 1) * 0.4), 0, Math.PI * 2);
       mctx.fill();
       mctx.globalAlpha = 1;
     });
+
+    // Surface anomalies on minimap (bright cyan diamonds)
+    anomalies.list.forEach((a) => {
+      if (a.collected) return;
+      const [ax, ay] = toMM(a.x, a.z);
+      mctx.fillStyle = "#38bdf8";
+      mctx.beginPath();
+      mctx.moveTo(ax, ay - 4.5);
+      mctx.lineTo(ax + 4.5, ay);
+      mctx.lineTo(ax, ay + 4.5);
+      mctx.lineTo(ax - 4.5, ay);
+      mctx.closePath();
+      mctx.fill();
+    });
+
+    // Mars Rover marker on minimap (amber square)
+    {
+      const [rx, ry] = toMM(rover.x, rover.z);
+      mctx.fillStyle = "#facc15";
+      mctx.fillRect(rx - 3.5, ry - 3.5, 7, 7);
+    }
 
     astrons.forEach((a) => {
       const [ax, ay] = toMM(a.root.position.x, a.root.position.z);
@@ -2582,9 +2933,31 @@ export function initMars3D(options = {}) {
     updateHover();
     updateTasks(dt);
     updatePlanters(dt);
+    anomalies.update(t);
+    rocketController.update(dt);
 
-    dust.rotation.y = t * 0.006;
-    dust.position.x = Math.sin(t * 0.15) * 6;
+    // Dynamic Mars Weather (Dust Storm / Solar Storm from Backend Events)
+    const storm = weatherState?.stormIntensity || 0;
+    dust.rotation.y = t * (0.006 + storm * 0.065);
+    dust.position.x = Math.sin(t * (0.15 + storm * 0.9)) * (6 + storm * 14);
+    dust.material.opacity = 0.45 + storm * 0.45;
+    dust.material.size = 0.13 + storm * 0.14;
+    if (!player.inside && scene.fog) {
+      const targetFar = 420 - storm * 270;
+      scene.fog.far += (targetFar - scene.fog.far) * Math.min(1, dt * 2);
+      scene.fog.near += ((120 - storm * 95) - scene.fog.near) * Math.min(1, dt * 2);
+    }
+
+    // Gentle hover animation on building holographic level badges
+    buildMeshes.forEach((bm) => {
+      bm.children.forEach((ch) => {
+        if (ch.userData?.isLevelBadge) {
+          ch.position.y = (ch.userData.baseY || 7) + Math.sin(t * 2 + bm.id) * 0.16;
+          const dist = bm.position.distanceTo(camera.position);
+          ch.visible = !player.inside && dist < 82;
+        }
+      });
+    });
 
     const sa = t * 0.012;
     sun.position.set(Math.cos(sa) * 95, 72 + Math.sin(sa * 0.7) * 14, Math.sin(sa) * 95);
@@ -2597,19 +2970,10 @@ export function initMars3D(options = {}) {
     }
 
     hudT += dt;
-    if (hudT > 0.5) {
+    if (hudT > 0.35) {
       hudT = 0;
-      const seasons = ["İlkbahar", "Yaz", "Sonbahar", "Kış"];
-      if ($("#solNum")) $("#solNum").textContent = colony.sol;
-      if ($("#season"))
-        $("#season").textContent =
-          `${seasons[Math.floor(colony.sol / 68) % 4]} · Ls ${colony.sol % 360}°`;
-      if ($("#o2")) $("#o2").textContent = colony.res.oksijen.v.toFixed(0) + "%";
-      if ($("#o2bar i")) $("#o2bar i").style.width = colony.res.oksijen.v + "%";
-      if ($("#su")) $("#su").textContent = fmt(colony.res.su.v) + " L";
-      if ($("#pwr")) $("#pwr").textContent = fmt(colony.res.enerji.v) + " kWh";
-      if ($("#weather b"))
-        $("#weather b").textContent = `${(-63 - Math.sin(colony.sol / 18) * 12).toFixed(0)}°C`;
+      updateTopHud();
+      if (rover.occupied) updateRoverHud();
       if (selected) renderInspect();
     }
 
@@ -2644,23 +3008,34 @@ export function initMars3D(options = {}) {
   };
   addEvt(window, "resize", onResize);
 
-  const interactables = [...buildMeshes];
+  const interactables = [...buildMeshes, rover.root];
   astrons.forEach((a) => interactables.push(a.root));
 
   renderRoster();
   drawMinimap();
   tick();
 
+  // If an exploration mission is active in backend, fire a brief celebratory launch visual
+  if (activeMissions.length > 0 && rocketMesh) {
+    setTimeout(() => {
+      if (!rocketController.launching) {
+        rocketController.triggerLaunch();
+        toast(`🚀 Aktif Keşif Görevi: <b>${activeMissions[0].name}</b> yörünge telemetrisi devrede!`, "ok");
+      }
+    }, 2200);
+  }
+
   const loader = $("#loader");
   if (loader) setTimeout(() => loader.classList.add("hide"), 400);
 
   toast(
-    "<b>Ares Vallis</b> — Her binanın kapısı var: yaklaş ve <b>E</b> ile içeri gir. İçeride görev istasyonlarına nişan alıp <b>E</b> basılı tut (farmda ekim yap, çapala, hasat et). <b>V</b> kamera, <b>Q</b> çıkış.",
+    `<b>${initialSceneState?.name || "Ares Vallis"}</b> — Kapılara yaklaşıp <b>E</b> ile gir · <b>R</b> ile Mars Rover'ı sür ve mavi krater anomalilerini tara · <b>V</b> kamera, <b>Q</b> çıkış.`,
     "ok",
   );
 
   return () => {
     if (reqId) cancelAnimationFrame(reqId);
+    soundEngine.dispose();
     listeners.forEach(({ target, event, handler }) => {
       target.removeEventListener(event, handler);
     });
