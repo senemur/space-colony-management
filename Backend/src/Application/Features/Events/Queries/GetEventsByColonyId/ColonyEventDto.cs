@@ -1,5 +1,6 @@
 namespace Application.Features.Events.Queries.GetEventsByColonyId;
 
+using Application.Features.Events.Constants;
 using Domain.Entities;
 using Domain.Enums;
 
@@ -19,6 +20,8 @@ public class ColonyEventDto
     public int DurationInSols { get; set; }
     public int RemainingSols { get; set; }
     public bool IsActive { get; set; }
+    public bool RequiresDecision { get; set; }
+    public List<EventChoiceDto> Choices { get; set; } = [];
     public DateTime CreatedDate { get; set; }
 
     public static ColonyEventDto FromEntity(ColonyEvent entity)
@@ -60,6 +63,8 @@ public class ColonyEventDto
             DurationInSols = entity.DurationInSols,
             RemainingSols = entity.RemainingSols,
             IsActive = entity.IsActive,
+            RequiresDecision = EventDecisionCatalog.RequiresDecision(entity),
+            Choices = EventDecisionCatalog.GetChoicesForEvent(entity),
             CreatedDate = entity.CreatedDate
         };
     }

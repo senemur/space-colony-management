@@ -4,6 +4,8 @@ using Application.Features.Colonies.Commands.Create;
 using Application.Features.Colonies.Commands.NextSol;
 using Application.Features.Colonies.Commands.PerformAction;
 using Application.Features.Colonies.Commands.ProcessOfflineProgress;
+using Application.Features.Colonies.Commands.TradeWithEarth;
+using Application.Features.Colonies.Commands.TransferResources;
 using Application.Features.Colonies.Commands.UpdateSettings;
 using Application.Features.Colonies.Queries.Get3DSceneState;
 using Application.Features.Colonies.Queries.GetOverview;
@@ -90,6 +92,37 @@ public class ColoniesController : BaseController
     {
         command.ColonyId = id;
         UpdatedColonySettingsResponse result = await Mediator.Send(command);
+        return Ok(result);
+    }
+
+    [HttpPost("{id}/transfer")]
+    public async Task<IActionResult> TransferResources(
+        [FromRoute] int id,
+        [FromBody] TransferResourcesCommand command
+    )
+    {
+        command.SourceColonyId = id;
+        TransferResourcesResponse result = await Mediator.Send(command);
+        return Ok(result);
+    }
+
+    [HttpGet("{id}/market")]
+    public async Task<IActionResult> GetEarthMarket([FromRoute] int id)
+    {
+        EarthMarketPricesResponse result = await Mediator.Send(
+            new GetEarthMarketQuery { ColonyId = id }
+        );
+        return Ok(result);
+    }
+
+    [HttpPost("{id}/market")]
+    public async Task<IActionResult> TradeWithEarth(
+        [FromRoute] int id,
+        [FromBody] TradeWithEarthCommand command
+    )
+    {
+        command.ColonyId = id;
+        TradeWithEarthResponse result = await Mediator.Send(command);
         return Ok(result);
     }
 }

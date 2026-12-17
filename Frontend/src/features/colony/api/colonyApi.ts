@@ -397,3 +397,125 @@ export const useUpdateColonySettings = (colonyId: number = 1) => {
     },
   });
 };
+
+// ===== INTER-COLONY TRANSFER & EARTH CARGO MARKET =====
+export interface TransferResourcesRequest {
+  targetColonyId: number;
+  resourceType: 'Food' | 'Water' | 'Minerals' | 'Power' | 'Credits';
+  amount: number;
+}
+
+export interface TransferResourcesResponse {
+  success: boolean;
+  sourceColonyId: number;
+  targetColonyId: number;
+  sourceColonyName: string;
+  targetColonyName: string;
+  resourceType: string;
+  amountSent: number;
+  amountReceived: number;
+  logisticsFeeCredits: number;
+  message: string;
+  sourceStats: ColonyStats;
+  targetStats: ColonyStats;
+}
+
+export const transferResources = async (
+  sourceColonyId: number,
+  payload: TransferResourcesRequest
+): Promise<TransferResourcesResponse> => {
+  const res = await axiosClient.post<TransferResourcesResponse>(`/colonies/${sourceColonyId}/transfer`, {
+    sourceColonyId,
+    ...payload,
+  });
+  return res.data;
+};
+
+export const useTransferResources = (sourceColonyId: number = 1) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: TransferResourcesRequest) => transferResources(sourceColonyId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['colonies'] });
+      queryClient.invalidateQueries({ queryKey: ['colony'] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+      queryClient.invalidateQueries({ queryKey: ['colony-3d-state'] });
+    },
+  });
+};
+
+export interface MarketPriceItem {
+  resourceType: 'Food' | 'Water' | 'Minerals' | 'Power' | 'Oxygen';
+  label: string;
+  unit: string;
+  buyPrice: number;
+  sellPrice: number;
+  trendPercent: number;
+}
+
+export interface EarthMarketPricesResponse {
+  colonyId: number;
+  sol: number;
+  credits: number;
+  prices: MarketPriceItem[];
+}
+
+export interface TradeWithEarthRequest {
+  side: 'Buy' | 'Sell';
+  resourceType: string;
+  quantity: number;
+}
+
+export interface TradeWithEarthResponse {
+  success: boolean;
+  side: 'Buy' | 'Sell';
+  resourceType: string;
+  quantity: number;
+  unitPrice: number;
+  totalCredits: number;
+  message: string;
+  stats: ColonyStats;
+}
+
+export const fetchEarthMarket = async (colonyId: number = 1): Promise<EarthMarketPricesResponse | null> => {
+  try {
+    const res = await axiosClient.get<EarthMarketPricesResponse>(`/colonies/${colonyId}/market`);
+    return res.data;
+  } catch {
+    return null;
+  }
+};
+
+export const useEarthMarket = (colonyId: number = 1) => {
+  return useQuery({
+    queryKey: ['earth-market', colonyId],
+    queryFn: () => fetchEarthMarket(colonyId),
+    enabled: colonyId > 0,
+    staleTime: 1000 * 15,
+  });
+};
+
+export const tradeWithEarth = async (
+  colonyId: number,
+  payload: TradeWithEarthRequest
+): Promise<TradeWithEarthResponse> => {
+  const res = await axiosClient.post<TradeWithEarthResponse>(`/colonies/${colonyId}/market`, {
+    colonyId,
+    ...payload,
+  });
+  return res.data;
+};
+
+export const useTradeWithEarth = (colonyId: number = 1) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: TradeWithEarthRequest) => tradeWithEarth(colonyId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['colonies'] });
+      queryClient.invalidateQueries({ queryKey: ['colony'] });
+      queryClient.invalidateQueries({ queryKey: ['earth-market'] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+      queryClient.invalidateQueries({ queryKey: ['colony-3d-state'] });
+    },
+  });
+};

@@ -134,6 +134,20 @@ public static class EventGenerator
                 remainingSols: 1,
                 isActive: true
             ),
+
+            // 8. Güneş Fırtınası & Radyasyon Patlaması (Karar Tabanlı / Critical)
+            () => new ColonyEvent(
+                colonyId: colonyId,
+                sol: currentSol,
+                title: "Güneş Fırtınası & Radyasyon Patlaması",
+                message: "Yüksek enerjili güneş fırtınası Mars yörüngesine ulaştı. Kalkan protokolü veya yüksek enerji hasadı kararı verilmelidir (Süre: 2 Sol).",
+                type: EventType.Critical,
+                effectType: EventEffectType.PowerProductionModifier,
+                effectValue: -25,
+                durationInSols: 2,
+                remainingSols: 2,
+                isActive: true
+            ),
         };
 
         // Zaten aktif olan olayları tekrar seçme

@@ -1,5 +1,7 @@
 namespace WebAPI.Controllers;
 
+using Application.Features.Events.Commands.ResolveChoice;
+using Application.Features.Events.Commands.TriggerCrisis;
 using Application.Features.Events.Queries.GetEventsByColonyId;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -33,6 +35,24 @@ public class EventsController : BaseController
             ColonyId = colonyId,
             Size = size
         });
+        return Ok(result);
+    }
+
+    [HttpPost("{eventId}/resolve")]
+    public async Task<IActionResult> ResolveChoice(
+        [FromRoute] int eventId,
+        [FromBody] ResolveEventChoiceCommand command
+    )
+    {
+        command.EventId = eventId;
+        var result = await Mediator.Send(command);
+        return Ok(result);
+    }
+
+    [HttpPost("colony/{colonyId}/trigger-crisis")]
+    public async Task<IActionResult> TriggerCrisis([FromRoute] int colonyId)
+    {
+        var result = await Mediator.Send(new TriggerCrisisEventCommand { ColonyId = colonyId });
         return Ok(result);
     }
 }

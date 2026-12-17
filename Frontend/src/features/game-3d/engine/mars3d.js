@@ -79,8 +79,9 @@ export function initMars3D(options = {}) {
     updateWeatherHud();
   }
 
-  // Background fetch to sync with backend 3D scene-state (stats, weather, active missions)
-  (async () => {
+  // Live sync helper: refreshes stats, weather storms, and active missions from Backend
+  let lastWeatherCondition = weatherState?.condition || "Calm";
+  async function syncSceneStateFromBackend(announceChange = false) {
     try {
       const sceneRes = await axiosClient.get(`/colonies/${colonyId}/scene-state`);
       if (sceneRes?.data) {
@@ -94,11 +95,15 @@ export function initMars3D(options = {}) {
           colony.res.parca.v = Number(st.stats.minerals);
         }
         if (st.weather) {
+          const prevCond = lastWeatherCondition;
           weatherState = st.weather;
+          lastWeatherCondition = weatherState.condition || "Calm";
           soundEngine.setEnvironment(!!player.inside, weatherState.stormIntensity || 0);
-          if ((weatherState.stormIntensity || 0) > 0.5) {
+          if ((weatherState.stormIntensity || 0) > 0.5 && (announceChange || prevCond !== lastWeatherCondition)) {
             soundEngine.playWarning();
             toast(`⚠️ <b>${weatherState.activeEventTitle || "Mars Fırtınası"}</b> aktif! Görüş mesafesi düştü.`, "warn");
+          } else if (prevCond !== "Calm" && lastWeatherCondition === "Calm") {
+            toast("☀️ Mars gökyüzü yeniden açıldı — hava sakin.", "ok");
           }
         }
         if (Array.isArray(st.activeMissions)) {
@@ -109,7 +114,14 @@ export function initMars3D(options = {}) {
     } catch {
       // Backend may be offline or in fallback
     }
-  })();
+  }
+
+  // Initial sync + live 10s polling & event-driven sync (Auto-Sol / Crisis Resolution)
+  syncSceneStateFromBackend(true);
+  const liveSyncTimer = setInterval(() => {
+    syncSceneStateFromBackend(false);
+  }, 10000);
+  addEvt(window, "scm-scene-refresh", () => syncSceneStateFromBackend(false));
 
   async function triggerColonyAction(actionType, amount = 0, buildingId = null, description = null) {
     try {
@@ -3054,6 +3066,7 @@ export function initMars3D(options = {}) {
   );
 
   return () => {
+    clearInterval(liveSyncTimer);
     if (reqId) cancelAnimationFrame(reqId);
     soundEngine.dispose();
     listeners.forEach(({ target, event, handler }) => {

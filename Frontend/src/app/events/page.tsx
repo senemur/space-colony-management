@@ -2,8 +2,14 @@
 
 import React, { useState, useMemo } from 'react';
 import ResourceBar from '@/features/colony/components/ResourceBar';
-import { useEvents, ColonyEvent } from '@/features/events/api/eventsApi';
+import {
+  useEvents,
+  useResolveEventChoice,
+  useTriggerCrisisEvent,
+  ColonyEvent,
+} from '@/features/events/api/eventsApi';
 import { useActiveColony } from '@/features/colony/context/ColonyContext';
+import { useToast } from '@/shared/providers/ToastProvider';
 import {
   ScrollText,
   Info,
@@ -19,13 +25,36 @@ import {
   Droplets,
   Wheat,
   Coins,
-  Mountain
+  Mountain,
+  Scale,
+  Loader2,
 } from 'lucide-react';
 
 export default function EventsPage() {
   const { activeColonyId, activeColony, activeZone } = useActiveColony();
   const { data: events = [], isLoading } = useEvents(activeColonyId);
+  const resolveMutation = useResolveEventChoice(activeColonyId);
+  const triggerCrisisMutation = useTriggerCrisisEvent(activeColonyId);
+  const { success, warning } = useToast();
   const [filter, setFilter] = useState<'all' | 'active' | 'Critical' | 'Warning' | 'Success' | 'Info'>('all');
+
+  const handleResolveChoice = async (eventId: number, choiceId: string) => {
+    try {
+      const res = await resolveMutation.mutateAsync({ eventId, choiceId });
+      success(`Karar Uygulandı: ${res.choiceLabel}`, res.outcomeMessage);
+    } catch {
+      // Handled by global axios interceptor
+    }
+  };
+
+  const handleTriggerCrisis = async () => {
+    try {
+      const ev = await triggerCrisisMutation.mutateAsync();
+      warning('Yeni Mars Krizi Tespit Edildi!', `${ev.title} — Komutan kararı bekleniyor.`);
+    } catch {
+      // Handled by global axios interceptor
+    }
+  };
 
   const activeEvents = useMemo(() => events.filter((e) => e.isActive), [events]);
 
@@ -154,8 +183,21 @@ export default function EventsPage() {
           </div>
         </div>
 
-        {/* Quick Stats Badges */}
+        {/* Quick Stats Badges + Crisis Simulator Trigger */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
+          <button
+            onClick={handleTriggerCrisis}
+            disabled={triggerCrisisMutation.isPending}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 transition-colors whitespace-nowrap disabled:opacity-50"
+            title="Yeni karar tabanlı Mars krizi simüle et"
+          >
+            {triggerCrisisMutation.isPending ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Scale className="w-3.5 h-3.5 text-amber-400" />
+            )}
+            <span>Kriz Simüle Et</span>
+          </button>
           <div className="bg-slate-800/60 border border-slate-700/50 rounded-xl px-3 py-1.5 text-center">
             <span className="block text-xs text-slate-400">Toplam Kayıt</span>
             <span className="text-sm font-bold text-slate-200">{stats.total}</span>
@@ -214,6 +256,50 @@ export default function EventsPage() {
                     </div>
                   </div>
                   <p className="text-xs text-slate-300 mb-3 leading-relaxed">{act.message}</p>
+
+                  {/* Interactive Commander Decision Choices */}
+                  {act.requiresDecision && act.choices && act.choices.length > 0 && (
+                    <div className="mb-3 pt-2.5 border-t border-slate-800/80 space-y-2">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300 uppercase tracking-wider">
+                        <Scale className="w-3.5 h-3.5" />
+                        <span>Komutan Kararı Bekleniyor</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2">
+                        {act.choices.map((ch) => (
+                          <button
+                            key={ch.choiceId}
+                            disabled={resolveMutation.isPending}
+                            onClick={() => handleResolveChoice(act.id, ch.choiceId)}
+                            className={`text-left p-3 rounded-xl border transition-all disabled:opacity-50 ${
+                              ch.isRisky
+                                ? 'bg-rose-950/60 hover:bg-rose-900/70 border-rose-500/40 hover:border-rose-400'
+                                : 'bg-emerald-950/50 hover:bg-emerald-900/60 border-emerald-500/40 hover:border-emerald-400'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="text-xs font-bold text-slate-100">
+                                [{ch.choiceId}] {ch.label}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  ch.isRisky
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-sky-500/20 text-sky-300'
+                                }`}
+                              >
+                                {ch.costBadge}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-300 leading-snug mb-1">{ch.description}</p>
+                            <span className="text-[10px] font-semibold text-emerald-300">
+                              → {ch.outcomeBadge}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
                     <div>{renderEffectBadge(act)}</div>
                     <span className="text-[10px] text-slate-400 font-medium">Toplam Süre: {act.durationInSols} Sol</span>

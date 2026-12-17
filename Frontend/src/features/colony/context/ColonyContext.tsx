@@ -1,8 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { ColonyOverview, ColonyZone } from '../types';
-import { COLONY_ZONES, useColonyById, useColonies } from '../api/colonyApi';
+import { COLONY_ZONES, useColonyById, useColonies, useNextSol } from '../api/colonyApi';
+
+export type SimSpeed = 'paused' | '1x' | '2x';
 
 interface ColonyContextType {
   activeColonyId: number;
@@ -13,24 +15,32 @@ interface ColonyContextType {
   allColonies: ColonyOverview[] | undefined;
   isLoading: boolean;
   refetch: () => void;
+  simSpeed: SimSpeed;
+  setSimSpeed: (speed: SimSpeed) => void;
+  advanceSolNow: () => void;
+  isAdvancingSol: boolean;
 }
 
 const ColonyContext = createContext<ColonyContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'scm_active_colony_id';
+const SPEED_STORAGE_KEY = 'scm_sim_speed';
 
 export function ColonyProvider({ children }: { children: React.ReactNode }) {
   const [activeColonyId, setActiveColonyIdState] = useState<number>(1);
-  const [isClient, setIsClient] = useState(false);
+  const [simSpeed, setSimSpeedState] = useState<SimSpeed>('paused');
 
   useEffect(() => {
-    setIsClient(true);
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed = parseInt(saved, 10);
       if (!isNaN(parsed) && parsed > 0) {
         setActiveColonyIdState(parsed);
       }
+    }
+    const savedSpeed = localStorage.getItem(SPEED_STORAGE_KEY);
+    if (savedSpeed === 'paused' || savedSpeed === '1x' || savedSpeed === '2x') {
+      setSimSpeedState(savedSpeed);
     }
   }, []);
 
@@ -41,8 +51,37 @@ export function ColonyProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const setSimSpeed = (speed: SimSpeed) => {
+    setSimSpeedState(speed);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(SPEED_STORAGE_KEY, speed);
+    }
+  };
+
   const { data: allColonies, refetch: refetchAll } = useColonies();
   const { data: activeColony, isLoading, refetch: refetchActive } = useColonyById(activeColonyId);
+  const nextSolMutation = useNextSol(activeColonyId);
+
+  const advanceSolNow = useCallback(() => {
+    if (nextSolMutation.isPending) return;
+    nextSolMutation.mutate(undefined, {
+      onSuccess: () => {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('scm-scene-refresh'));
+        }
+      },
+    });
+  }, [nextSolMutation]);
+
+  // Automatic Sol Simulation Clock (1x = every 15s, 2x = every 7s)
+  useEffect(() => {
+    if (simSpeed === 'paused') return;
+    const intervalMs = simSpeed === '2x' ? 7000 : 15000;
+    const timer = setInterval(() => {
+      advanceSolNow();
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [simSpeed, activeColonyId, advanceSolNow]);
 
   const refetch = () => {
     refetchAll();
@@ -63,6 +102,10 @@ export function ColonyProvider({ children }: { children: React.ReactNode }) {
         allColonies,
         isLoading,
         refetch,
+        simSpeed,
+        setSimSpeed,
+        advanceSolNow,
+        isAdvancingSol: nextSolMutation.isPending,
       }}
     >
       {children}

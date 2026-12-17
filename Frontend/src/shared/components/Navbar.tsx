@@ -13,26 +13,42 @@ import {
   ScrollText, 
   Settings, 
   LogIn,
-  MapPin,
   ChevronDown,
-  Check
+  Check,
+  ArrowLeftRight,
+  Pause,
+  Play,
+  FastForward,
+  StepForward,
 } from 'lucide-react';
 import { useActiveColony } from '@/features/colony/context/ColonyContext';
 
 const navItems = [
-  { href: '/', label: 'Gösterge Paneli', icon: LayoutDashboard },
-  { href: '/colony', label: 'Mars Üssü (3D)', icon: Rocket },
+  { href: '/', label: 'Panel', icon: LayoutDashboard },
+  { href: '/colony', label: '3D Üs', icon: Rocket },
   { href: '/colonists', label: 'Mürettebat', icon: Users },
   { href: '/buildings', label: 'Binalar', icon: Building2 },
+  { href: '/trade', label: 'Ticaret', icon: ArrowLeftRight },
   { href: '/exploration', label: 'Keşif', icon: Compass },
   { href: '/research', label: 'Araştırma', icon: FlaskConical },
-  { href: '/events', label: 'Olay Günlüğü', icon: ScrollText },
+  { href: '/events', label: 'Olaylar', icon: ScrollText },
   { href: '/settings', label: 'Ayarlar', icon: Settings },
 ];
 
 export default function Navbar() {
   const pathname = usePathname();
-  const { activeColonyId, setActiveColonyId, activeZone, allZones, allColonies } = useActiveColony();
+  const {
+    activeColonyId,
+    setActiveColonyId,
+    activeColony,
+    activeZone,
+    allZones,
+    allColonies,
+    simSpeed,
+    setSimSpeed,
+    advanceSolNow,
+    isAdvancingSol,
+  } = useActiveColony();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -144,14 +160,64 @@ export default function Navbar() {
           })}
         </nav>
 
-        {/* Auth / Profile action */}
+        {/* Simulation Clock (Pause / 1x / 2x / +1 Sol) & Auth */}
         <div className="hidden lg:flex items-center gap-2 shrink-0">
+          <div
+            className="flex items-center gap-1 bg-slate-900/90 border border-slate-700/80 rounded-xl px-2 py-1"
+            title="Otomatik Sol Zaman Akışı"
+          >
+            <span className="text-[11px] font-black text-amber-300 px-1.5 tabular-nums">
+              Sol {activeColony?.stats?.sol ?? 1}
+            </span>
+            <button
+              onClick={() => setSimSpeed('paused')}
+              className={`p-1 rounded-lg transition-colors ${
+                simSpeed === 'paused'
+                  ? 'bg-rose-500/25 text-rose-300'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Zamanı Duraklat"
+            >
+              <Pause className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => setSimSpeed('1x')}
+              className={`p-1 rounded-lg transition-colors ${
+                simSpeed === '1x'
+                  ? 'bg-emerald-500/25 text-emerald-300'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Normal Akış (1x — 15 sn / Sol)"
+            >
+              <Play className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => setSimSpeed('2x')}
+              className={`p-1 rounded-lg transition-colors ${
+                simSpeed === '2x'
+                  ? 'bg-amber-500/25 text-amber-300'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Hızlı Akış (2x — 7 sn / Sol)"
+            >
+              <FastForward className="w-3 h-3" />
+            </button>
+            <button
+              onClick={advanceSolNow}
+              disabled={isAdvancingSol}
+              className="p-1 rounded-lg text-sky-400 hover:bg-sky-500/20 hover:text-sky-200 transition-colors disabled:opacity-40"
+              title="Manuel +1 Sol İlerlet"
+            >
+              <StepForward className={`w-3 h-3 ${isAdvancingSol ? 'animate-pulse' : ''}`} />
+            </button>
+          </div>
+
           <Link
             href="/login"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-300 bg-rose-950/60 hover:bg-rose-900/80 border border-rose-700/50 transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-300 bg-rose-950/60 hover:bg-rose-900/80 border border-rose-700/50 transition-colors"
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>Giriş Yap</span>
+            <span className="hidden xl:inline">Giriş</span>
           </Link>
         </div>
       </div>
