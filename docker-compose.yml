@@ -1,0 +1,66 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: scm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-spacecolony}
+      POSTGRES_USER: ${POSTGRES_USER:-scm_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scm_secret_dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - scm_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-scm_admin} -d ${POSTGRES_DB:-spacecolony}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./Backend
+      dockerfile: Dockerfile
+    container_name: scm-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      EnableSwagger: ${ENABLE_SWAGGER:-true}
+      DisableHttpsRedirection: "true"
+      AutoMigrateAndSeed: ${AUTO_MIGRATE_AND_SEED:-true}
+      UseInMemoryDatabase: ${USE_IN_MEMORY_DB:-false}
+      ConnectionStrings__BaseDb: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-spacecolony};Username=${POSTGRES_USER:-scm_admin};Password=${POSTGRES_PASSWORD:-scm_secret_dev};"
+    ports:
+      - "${BACKEND_PORT:-5275}:8080"
+    volumes:
+      - scm_backend_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5275/api}
+    container_name: scm-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5275/api}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+
+volumes:
+  scm_pgdata:
+  scm_backend_logs:

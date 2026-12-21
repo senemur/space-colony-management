@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/logs/
+.vs/
+.git/
+*.user
+*.suo
+tests/
+Dockerfile
+.dockerignore

@@ -1,0 +1,24 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vs/
+*.user
+*.suo
+
+# Environment Secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# .NET Build & Logs
+Backend/**/bin/
+Backend/**/obj/
+Backend/**/logs/
+logs/
+
+# Frontend Build & Dependencies
+Frontend/node_modules/
+Frontend/.next/
+Frontend/out/
+npm-debug.log*

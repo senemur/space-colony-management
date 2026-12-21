@@ -3,12 +3,16 @@ namespace Persistence.Contexts;
 using Domain.Entities;
 using Domain.Enums;
 using Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
 
 public static class DbInitializer
 {
     public static void Initialize(BaseDbContext context)
     {
-        context.Database.EnsureCreated();
+        if (!context.Database.IsRelational())
+        {
+            context.Database.EnsureCreated();
+        }
 
         if (!context.Colonies.Any())
         {
@@ -477,6 +481,31 @@ public static class DbInitializer
             context.ColonyEvents.Add(ev4);
 
             context.SaveChanges();
+        }
+
+        if (context.Database.IsNpgsql())
+        {
+            SyncPostgresSequences(context);
+        }
+    }
+
+    private static void SyncPostgresSequences(BaseDbContext context)
+    {
+        string[] tables =
+        [
+            "Colonies",
+            "Buildings",
+            "Colonists",
+            "ColonyEvents",
+            "ExplorationMissions",
+            "Technologies"
+        ];
+
+        foreach (string table in tables)
+        {
+            context.Database.ExecuteSqlRaw(
+                $"SELECT setval(pg_get_serial_sequence('\"{table}\"', 'Id'), COALESCE((SELECT MAX(\"Id\") FROM \"{table}\"), 1), true);"
+            );
         }
     }
 }

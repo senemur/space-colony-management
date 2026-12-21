@@ -2,6 +2,7 @@ using Application;
 using Core.CrossCuttingConcerns.Exception.WebApi.Extensions;
 using Core.CrossCuttingConcerns.Logging.Configurations;
 using Core.CrossCuttingConcerns.Logging.Serilog.File;
+using Microsoft.EntityFrameworkCore;
 using Persistence;
 using Persistence.Contexts;
 using ICustomLogger = Core.CrossCuttingConcerns.Logging.Abstraction.ILogger;
@@ -34,7 +35,7 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// Otomatik Veritabanı Başlatma (InMemory veya eksik tablo kontrolü)
+// Otomatik Veritabanı Başlatma (InMemory veya Docker PostgreSQL AutoMigrateAndSeed)
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<BaseDbContext>();
@@ -42,10 +43,15 @@ using (var scope = app.Services.CreateScope())
     {
         DbInitializer.Initialize(dbContext);
     }
+    else if (app.Configuration.GetValue<bool>("AutoMigrateAndSeed"))
+    {
+        dbContext.Database.Migrate();
+        DbInitializer.Initialize(dbContext);
+    }
 }
 
 // Swagger UI Aktifleştirme
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("EnableSwagger"))
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -55,8 +61,20 @@ if (app.Environment.IsDevelopment())
 app.UseCors();
 app.ConfigureCustomExceptionMiddleware();
 
-app.UseHttpsRedirection();
+if (!app.Configuration.GetValue<bool>("DisableHttpsRedirection"))
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseAuthorization();
+
+// Container & Orchestrator Health Probe
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "Healthy",
+    service = "SpaceColonyManagement.WebAPI",
+    timestamp = DateTime.UtcNow
+}));
 
 app.MapControllers();
 
