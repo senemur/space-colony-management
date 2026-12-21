@@ -29,8 +29,10 @@ import { useActiveColony } from '@/features/colony/context/ColonyContext';
 import { useBuildings } from '@/features/buildings/api/buildingsApi';
 import { BuildingType } from '@/features/buildings/types';
 import { useColonists } from '@/features/colonists/api/colonistsApi';
-import { useNextSol } from '@/features/colony/api/colonyApi';
+import { useNextSol, useColonyAnalytics } from '@/features/colony/api/colonyApi';
 import DashboardSkeleton from '@/features/colony/components/DashboardSkeleton';
+import ResourceTrendsChart from '@/features/colony/components/ResourceTrendsChart';
+import ColonyMilestonesPanel from '@/features/colony/components/ColonyMilestonesPanel';
 import { useToast } from '@/shared/providers/ToastProvider';
 
 const MarsGlobeScene = dynamic(() => import('@/features/colony/components/MarsGlobeScene'), {
@@ -58,9 +60,10 @@ export default function DashboardHomePage() {
   const { success, info } = useToast();
   const nextSolMutation = useNextSol(activeColonyId);
 
-  // Seçili koloninin gerçek binalarını ve mürettebatını çekiyoruz
+  // Seçili koloninin gerçek binalarını, mürettebatını ve analitik verilerini çekiyoruz
   const { data: buildings } = useBuildings(activeColonyId);
   const { data: colonists } = useColonists(activeColonyId);
+  const { data: analytics } = useColonyAnalytics(activeColonyId);
 
   if (isLoading && !colony) {
     return <DashboardSkeleton />;
@@ -498,6 +501,14 @@ export default function DashboardHomePage() {
           </Link>
         </div>
       </div>
+
+      {/* ===== ANALİTİK GRAFİKLER & GÖREV/BAŞARIM ZİNCİRİ ===== */}
+      {analytics && (
+        <div className="space-y-6">
+          <ResourceTrendsChart analytics={analytics} />
+          <ColonyMilestonesPanel colonyId={activeColonyId} analytics={analytics} />
+        </div>
+      )}
 
       {/* ===== GÖREVLER VE OLAYLAR ===== */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

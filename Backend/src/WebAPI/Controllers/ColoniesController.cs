@@ -1,5 +1,6 @@
 namespace WebAPI.Controllers;
 
+using Application.Features.Colonies.Commands.ClaimMilestone;
 using Application.Features.Colonies.Commands.Create;
 using Application.Features.Colonies.Commands.NextSol;
 using Application.Features.Colonies.Commands.PerformAction;
@@ -8,6 +9,7 @@ using Application.Features.Colonies.Commands.TradeWithEarth;
 using Application.Features.Colonies.Commands.TransferResources;
 using Application.Features.Colonies.Commands.UpdateSettings;
 using Application.Features.Colonies.Queries.Get3DSceneState;
+using Application.Features.Colonies.Queries.GetAnalytics;
 using Application.Features.Colonies.Queries.GetOverview;
 using Microsoft.AspNetCore.Mvc;
 
@@ -123,6 +125,27 @@ public class ColoniesController : BaseController
     {
         command.ColonyId = id;
         TradeWithEarthResponse result = await Mediator.Send(command);
+        return Ok(result);
+    }
+
+    [HttpGet("{id}/analytics")]
+    public async Task<IActionResult> GetAnalytics([FromRoute] int id)
+    {
+        GetColonyAnalyticsResponse result = await Mediator.Send(
+            new GetColonyAnalyticsQuery { ColonyId = id }
+        );
+        return Ok(result);
+    }
+
+    [HttpPost("{id}/milestones/{code}/claim")]
+    public async Task<IActionResult> ClaimMilestone(
+        [FromRoute] int id,
+        [FromRoute] string code
+    )
+    {
+        ClaimMilestoneRewardResponse result = await Mediator.Send(
+            new ClaimMilestoneRewardCommand { ColonyId = id, MilestoneCode = code }
+        );
         return Ok(result);
     }
 }

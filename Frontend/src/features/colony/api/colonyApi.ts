@@ -519,3 +519,99 @@ export const useTradeWithEarth = (colonyId: number = 1) => {
     },
   });
 };
+
+// ===== COLONY ANALYTICS & CAMPAIGN MILESTONES =====
+export interface SolTrendPoint {
+  sol: number;
+  power: number;
+  water: number;
+  food: number;
+  oxygen: number;
+  minerals: number;
+  credits: number;
+}
+
+export interface ResourceNetBalance {
+  powerNet: number;
+  waterNet: number;
+  foodNet: number;
+  oxygenNet: number;
+  mineralsNet: number;
+  powerProduction: number;
+  powerConsumption: number;
+}
+
+export interface ColonyMilestone {
+  code: string;
+  title: string;
+  description: string;
+  category: string;
+  currentValue: number;
+  targetValue: number;
+  progressPercent: number;
+  isCompleted: boolean;
+  isClaimed: boolean;
+  rewardCredits: number;
+}
+
+export interface ColonyAnalyticsResponse {
+  colonyId: number;
+  colonyName: string;
+  currentSol: number;
+  netBalance: ResourceNetBalance;
+  trends: SolTrendPoint[];
+  milestones: ColonyMilestone[];
+  completedMilestonesCount: number;
+  claimedMilestonesCount: number;
+  totalMilestonesCount: number;
+}
+
+export interface ClaimMilestoneResponse {
+  success: boolean;
+  code: string;
+  title: string;
+  rewardCredits: number;
+  message: string;
+  stats: ColonyStats;
+}
+
+export const fetchColonyAnalytics = async (colonyId: number = 1): Promise<ColonyAnalyticsResponse | null> => {
+  try {
+    const res = await axiosClient.get<ColonyAnalyticsResponse>(`/colonies/${colonyId}/analytics`);
+    return res.data;
+  } catch {
+    return null;
+  }
+};
+
+export const useColonyAnalytics = (colonyId: number = 1) => {
+  return useQuery({
+    queryKey: ['colony-analytics', colonyId],
+    queryFn: () => fetchColonyAnalytics(colonyId),
+    enabled: colonyId > 0,
+    staleTime: 1000 * 15,
+  });
+};
+
+export const claimMilestoneReward = async (
+  colonyId: number,
+  milestoneCode: string
+): Promise<ClaimMilestoneResponse> => {
+  const res = await axiosClient.post<ClaimMilestoneResponse>(
+    `/colonies/${colonyId}/milestones/${encodeURIComponent(milestoneCode)}/claim`
+  );
+  return res.data;
+};
+
+export const useClaimMilestone = (colonyId: number = 1) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (milestoneCode: string) => claimMilestoneReward(colonyId, milestoneCode),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['colony-analytics', colonyId] });
+      queryClient.invalidateQueries({ queryKey: ['colony'] });
+      queryClient.invalidateQueries({ queryKey: ['colonies'] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+    },
+  });
+};
