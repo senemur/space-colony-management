@@ -102,7 +102,7 @@ export function resolveBuildingCollisions(x, z, entityRadius, colliders) {
     return { x: px, z: pz, hit, nx: 0, nz: 0, hitName };
   }
 
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     for (const c of colliders) {
       if (c.type === "circle") {
         const dx = px - c.x;

@@ -1374,6 +1374,19 @@ export function initMars3D(options = {}) {
         );
         dir.normalize();
         a.root.position.addScaledVector(dir, a.speed * dt);
+        const astroCol = resolveBuildingCollisions(
+          a.root.position.x,
+          a.root.position.z,
+          0.75,
+          buildingColliders,
+        );
+        if (astroCol.hit) {
+          a.root.position.x = astroCol.x;
+          a.root.position.z = astroCol.z;
+          if (a.state === "patrol") {
+            pickPatrolTarget(a);
+          }
+        }
         const want = Math.atan2(dir.x, dir.z);
         let diff = want - a.heading;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1415,8 +1428,9 @@ export function initMars3D(options = {}) {
   function visibleMeshes() {
     return raycastMeshes().filter((o) => o.visible);
   }
+  const safePlayerSpawn = resolveBuildingCollisions(2, 44, 0.85, buildingColliders);
   const player = {
-    pos: new THREE.Vector3(2, 0, 44),
+    pos: new THREE.Vector3(safePlayerSpawn.x, 0, safePlayerSpawn.z),
     vel: new THREE.Vector3(),
     yaw: 0,
     pitch: -0.04,
@@ -1805,13 +1819,24 @@ export function initMars3D(options = {}) {
     player.vel.x += (target.x - player.vel.x) * Math.min(1, dt * 11);
     player.vel.z += (target.z - player.vel.z) * Math.min(1, dt * 11);
 
+    player.pos.x += player.vel.x * dt;
+    player.pos.z += player.vel.z * dt;
     if (!player.inside) {
       player.pos.x = clamp(player.pos.x, -WORLD / 2 + 4, WORLD / 2 - 4);
       player.pos.z = clamp(player.pos.z, -WORLD / 2 + 4, WORLD / 2 - 4);
-    }
-    player.pos.x += player.vel.x * dt;
-    player.pos.z += player.vel.z * dt;
-    if (player.inside) {
+
+      // Solid building collision for walking player (smooth wall sliding)
+      const col = resolveBuildingCollisions(player.pos.x, player.pos.z, 0.85, buildingColliders);
+      if (col.hit) {
+        player.pos.x = col.x;
+        player.pos.z = col.z;
+        const vn = player.vel.x * col.nx + player.vel.z * col.nz;
+        if (vn < 0) {
+          player.vel.x -= col.nx * vn;
+          player.vel.z -= col.nz * vn;
+        }
+      }
+    } else {
       const h = player.inside;
       const dx = player.pos.x - h.b.x,
         dz = player.pos.z - h.b.z;
@@ -1875,6 +1900,12 @@ export function initMars3D(options = {}) {
         .clone()
         .addScaledVector(back, dist)
         .addScaledVector(right, side * 0.5);
+      // Prevent 3rd-person camera from clipping inside buildings
+      const camCol = resolveBuildingCollisions(want.x, want.z, 0.65, buildingColliders);
+      if (camCol.hit) {
+        want.x = camCol.x;
+        want.z = camCol.z;
+      }
       // Math-based camera height clamping — no raycasting needed
       want.y = Math.max(want.y, terrainHeight(want.x, want.z) + 1.2);
       want.y = Math.min(want.y, player.pos.y + 3.8);
