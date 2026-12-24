@@ -1,10 +1,13 @@
 using Application;
+using Application.Services.Realtime;
 using Core.CrossCuttingConcerns.Exception.WebApi.Extensions;
 using Core.CrossCuttingConcerns.Logging.Configurations;
 using Core.CrossCuttingConcerns.Logging.Serilog.File;
 using Microsoft.EntityFrameworkCore;
 using Persistence;
 using Persistence.Contexts;
+using WebAPI.Hubs;
+using WebAPI.Services;
 using ICustomLogger = Core.CrossCuttingConcerns.Logging.Abstraction.ILogger;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,23 +16,29 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<ICustomLogger>(sp => new SerilogFileLogger(new FileLogConfiguration("/logs/scm-log-")));
 
-// Controller ve API Desteği
+// Controller, SignalR & API Desteği
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 
 // Swagger Servisi (Varsayılan ayarlarla temiz kurulum)
 builder.Services.AddSwaggerGen();
 
-// Katman Servis Kayıtları
+// Katman Servis Kayıtları (SignalR Notifier WebAPI seviyesinde enjekte edilir)
+builder.Services.AddSingleton<IColonyRealtimeNotifier, SignalRColonyRealtimeNotifier>();
 builder.Services.AddApplicationServices();
 builder.Services.AddPersistenceServices(builder.Configuration);
 
-// CORS Yapılandırması (Frontend ile haberleşebilmek için)
+// CORS Yapılandırması (REST API + SignalR WebSocket istemcileri için)
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
     {
-        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod();
+        policy
+            .SetIsOriginAllowed(_ => true)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
     });
 });
 
@@ -77,5 +86,6 @@ app.MapGet("/health", () => Results.Ok(new
 }));
 
 app.MapControllers();
+app.MapHub<ColonyHub>("/hubs/colony");
 
 app.Run();

@@ -1,6 +1,7 @@
 namespace Application.Features.Research.Commands.StartResearch;
 
 using Application.Features.Research.Rules;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Domain.Entities;
@@ -15,7 +16,8 @@ public class StartResearchCommand : IRequest<StartResearchResponse>, ILoggableRe
     public class StartResearchCommandHandler(
         ITechnologyRepository technologyRepository,
         IColonyRepository colonyRepository,
-        ResearchBusinessRules researchBusinessRules
+        ResearchBusinessRules researchBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<StartResearchCommand, StartResearchResponse>
     {
         public async Task<StartResearchResponse> Handle(
@@ -57,6 +59,20 @@ public class StartResearchCommand : IRequest<StartResearchResponse>, ILoggableRe
             // Araştırma durumunu güncelle
             technology.Status = ResearchStatus.InProgress;
             await technologyRepository.UpdateAsync(technology);
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = colony.Id,
+                    EventType = "ResearchStarted",
+                    Title = $"Araştırma Başladı: {technology.Name}",
+                    Message = $"Tamamlanma süresi: {technology.DurationInSols} Sol.",
+                    Severity = "info",
+                    Sol = colony.Stats.Sol,
+                    InvalidatedDomains = ["research", "colony", "colonies", "analytics"],
+                },
+                cancellationToken
+            );
 
             return new StartResearchResponse
             {

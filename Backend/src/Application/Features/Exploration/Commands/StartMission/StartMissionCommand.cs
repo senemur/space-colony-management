@@ -3,6 +3,7 @@ namespace Application.Features.Exploration.Commands.StartMission;
 using Application.Features.Colonies.Rules;
 using Application.Features.Exploration.Queries.GetMissionsByColonyId;
 using Application.Features.Exploration.Rules;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Domain.Enums;
@@ -17,7 +18,8 @@ public class StartMissionCommand : IRequest<ExplorationMissionDto>, ILoggableReq
         IExplorationMissionRepository explorationMissionRepository,
         IColonyRepository colonyRepository,
         ExplorationMissionBusinessRules explorationMissionBusinessRules,
-        ColonyBusinessRules colonyBusinessRules
+        ColonyBusinessRules colonyBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<StartMissionCommand, ExplorationMissionDto>
     {
         public async Task<ExplorationMissionDto> Handle(
@@ -53,6 +55,20 @@ public class StartMissionCommand : IRequest<ExplorationMissionDto>, ILoggableReq
 
             await colonyRepository.UpdateAsync(colony);
             await explorationMissionRepository.UpdateAsync(mission);
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = colony.Id,
+                    EventType = "MissionStarted",
+                    Title = $"Keşif Başlatıldı: {mission.Name}",
+                    Message = mission.ResultSummary ?? $"{mission.TargetZone} bölgesine ekip gönderildi.",
+                    Severity = "info",
+                    Sol = stats.Sol,
+                    InvalidatedDomains = ["exploration", "colony", "colonies", "analytics"],
+                },
+                cancellationToken
+            );
 
             return ExplorationMissionDto.FromEntity(mission);
         }

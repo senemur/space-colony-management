@@ -2,6 +2,7 @@ namespace Application.Features.Colonies.Commands.NextSol;
 
 using Application.Features.Colonies.Rules;
 using Application.Features.Events.Constants;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Core.CrossCuttingConcerns.Exception.Types;
@@ -20,7 +21,8 @@ public class NextSolCommand : IRequest<NextSolResponse>, ILoggableRequest
         ITechnologyRepository technologyRepository,
         IColonyEventRepository colonyEventRepository,
         IExplorationMissionRepository explorationMissionRepository,
-        ColonyBusinessRules colonyBusinessRules
+        ColonyBusinessRules colonyBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<NextSolCommand, NextSolResponse>
     {
         public async Task<NextSolResponse> Handle(
@@ -396,6 +398,24 @@ public class NextSolCommand : IRequest<NextSolResponse>, ILoggableRequest
             if (foodProduced > 0) response.LogMessages.Add($"Hidroponik seralardan +{foodProduced:0} kg besin hasat edildi.");
             if (waterProduced > 0) response.LogMessages.Add($"Yeraltı buz tesislerinden +{waterProduced:0} L su çıkarıldı.");
             if (mineralsProduced > 0) response.LogMessages.Add($"Maden ocaklarından +{mineralsProduced:0} t metal ve mineral çıkarıldı.");
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = colony.Id,
+                    EventType = "SolAdvanced",
+                    Title = $"{colony.Name} · Sol {stats.Sol}",
+                    Message = newEvent != null
+                        ? $"Yeni olay: {newEvent.Title}"
+                        : $"Sol {stats.Sol} tamamlandı (+{foodProduced:0} Besin, +{waterProduced:0} Su, +{mineralsProduced:0} Maden).",
+                    Severity = newEvent?.Type == EventType.Critical ? "error"
+                        : newEvent?.Type == EventType.Warning ? "warning"
+                        : "info",
+                    Sol = stats.Sol,
+                    InvalidatedDomains = ["colony", "colonies", "analytics", "buildings", "colonists", "events", "research", "exploration", "market", "scene"],
+                },
+                cancellationToken
+            );
 
             return response;
         }

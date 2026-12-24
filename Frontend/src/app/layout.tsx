@@ -3,6 +3,7 @@ import './globals.css';
 import QueryProvider from '@/shared/providers/QueryProvider';
 import { ToastProvider } from '@/shared/providers/ToastProvider';
 import { ColonyProvider } from '@/features/colony/context/ColonyContext';
+import { RealtimeProvider } from '@/shared/realtime/RealtimeContext';
 import Navbar from '@/shared/components/Navbar';
 
 export const metadata: Metadata = {
@@ -21,8 +22,10 @@ export default function RootLayout({
         <QueryProvider>
           <ToastProvider>
             <ColonyProvider>
-              <Navbar />
-              <main className="flex-1 pt-14 relative flex flex-col">{children}</main>
+              <RealtimeProvider>
+                <Navbar />
+                <main className="flex-1 pt-14 relative flex flex-col">{children}</main>
+              </RealtimeProvider>
             </ColonyProvider>
           </ToastProvider>
         </QueryProvider>

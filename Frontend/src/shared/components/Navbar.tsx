@@ -20,8 +20,12 @@ import {
   Play,
   FastForward,
   StepForward,
+  Radio,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-react';
 import { useActiveColony } from '@/features/colony/context/ColonyContext';
+import { useRealtime } from '@/shared/realtime/RealtimeContext';
 
 const navItems = [
   { href: '/', label: 'Panel', icon: LayoutDashboard },
@@ -50,12 +54,26 @@ export default function Navbar() {
     isAdvancingSol,
   } = useActiveColony();
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [realtimeOpen, setRealtimeOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const realtimeRef = useRef<HTMLDivElement>(null);
+  const {
+    status: realtimeStatus,
+    activeGroup,
+    recentEvents,
+    unreadCount,
+    markAllRead,
+    clearEvents,
+    reconnectNow,
+  } = useRealtime();
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setDropdownOpen(false);
+      }
+      if (realtimeRef.current && !realtimeRef.current.contains(e.target as Node)) {
+        setRealtimeOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -210,6 +228,125 @@ export default function Navbar() {
             >
               <StepForward className={`w-3 h-3 ${isAdvancingSol ? 'animate-pulse' : ''}`} />
             </button>
+          </div>
+
+          {/* SignalR Live Sync Status Pill & Event Feed */}
+          <div className="relative" ref={realtimeRef}>
+            <button
+              onClick={() => {
+                const next = !realtimeOpen;
+                setRealtimeOpen(next);
+                if (next) markAllRead();
+              }}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                realtimeStatus === 'connected'
+                  ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/50'
+                  : realtimeStatus === 'disconnected'
+                    ? 'bg-rose-950/60 border-rose-500/40 text-rose-300 hover:bg-rose-900/60'
+                    : 'bg-amber-950/50 border-amber-500/40 text-amber-300 hover:bg-amber-900/50'
+              }`}
+              title={`SignalR Canlı Senkronizasyon (${activeGroup})`}
+            >
+              {realtimeStatus === 'disconnected' ? (
+                <WifiOff className="w-3 h-3" />
+              ) : (
+                <span className="relative flex h-2 w-2">
+                  {realtimeStatus === 'connected' && (
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  )}
+                  <span
+                    className={`relative inline-flex rounded-full h-2 w-2 ${
+                      realtimeStatus === 'connected' ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                  />
+                </span>
+              )}
+              <span className="hidden xl:inline">
+                {realtimeStatus === 'connected'
+                  ? 'Canlı'
+                  : realtimeStatus === 'disconnected'
+                    ? 'Çevrimdışı'
+                    : 'Bağlanıyor'}
+              </span>
+              {unreadCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-500 text-slate-950 font-black">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {realtimeOpen && (
+              <div className="absolute right-0 top-full mt-1.5 w-80 bg-slate-900/95 backdrop-blur-md border border-slate-800 rounded-2xl p-3 shadow-2xl z-50">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2">
+                  <div className="flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-xs font-bold text-slate-100">Canlı SignalR Akışı</span>
+                    <span className="text-[10px] font-mono text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">
+                      {activeGroup}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {realtimeStatus === 'disconnected' && (
+                      <button
+                        onClick={reconnectNow}
+                        className="text-[10px] font-semibold text-amber-300 hover:text-amber-200 flex items-center gap-1"
+                        title="Yeniden Bağlan"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        Bağlan
+                      </button>
+                    )}
+                    {recentEvents.length > 0 && (
+                      <button
+                        onClick={clearEvents}
+                        className="text-[10px] text-slate-400 hover:text-slate-200"
+                      >
+                        Temizle
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {recentEvents.length === 0 ? (
+                  <p className="text-[11px] text-slate-400 py-4 text-center">
+                    Henüz canlı push olayı alınmadı. Sol ilerletme, ticaret, transfer veya krizler burada anında görünür.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                    {recentEvents.map((ev, idx) => (
+                      <div
+                        key={`${ev.timestampUtc}-${idx}`}
+                        className="p-2 rounded-xl bg-slate-950/80 border border-slate-800/80 text-[11px]"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span
+                            className={`font-bold truncate ${
+                              ev.severity === 'error'
+                                ? 'text-rose-400'
+                                : ev.severity === 'warning'
+                                  ? 'text-amber-300'
+                                  : ev.severity === 'success'
+                                    ? 'text-emerald-300'
+                                    : 'text-sky-300'
+                            }`}
+                          >
+                            {ev.title}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                            {new Date(ev.timestampUtc).toLocaleTimeString('tr-TR', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              second: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-slate-300 leading-snug">{ev.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <Link

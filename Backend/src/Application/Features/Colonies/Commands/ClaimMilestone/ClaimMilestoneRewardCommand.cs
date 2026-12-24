@@ -2,6 +2,7 @@ namespace Application.Features.Colonies.Commands.ClaimMilestone;
 
 using Application.Features.Colonies.Queries.GetAnalytics;
 using Application.Features.Colonies.Rules;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Core.CrossCuttingConcerns.Exception.Types;
@@ -22,7 +23,8 @@ public class ClaimMilestoneRewardCommand : IRequest<ClaimMilestoneRewardResponse
         ITechnologyRepository technologyRepository,
         IColonyEventRepository colonyEventRepository,
         IExplorationMissionRepository explorationMissionRepository,
-        ColonyBusinessRules colonyBusinessRules
+        ColonyBusinessRules colonyBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<ClaimMilestoneRewardCommand, ClaimMilestoneRewardResponse>
     {
         public async Task<ClaimMilestoneRewardResponse> Handle(
@@ -70,6 +72,20 @@ public class ClaimMilestoneRewardCommand : IRequest<ClaimMilestoneRewardResponse
                 effectType: EventEffectType.CreditGrant,
                 effectValue: milestone.RewardCredits
             ));
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = colony.Id,
+                    EventType = "MilestoneClaimed",
+                    Title = $"Başarım Ödülü: {milestone.Title}",
+                    Message = $"+{milestone.RewardCredits:0} ₺ koloni kasasına aktarıldı.",
+                    Severity = "success",
+                    Sol = colony.Stats.Sol,
+                    InvalidatedDomains = ["colony", "colonies", "analytics", "events"],
+                },
+                cancellationToken
+            );
 
             return new ClaimMilestoneRewardResponse
             {

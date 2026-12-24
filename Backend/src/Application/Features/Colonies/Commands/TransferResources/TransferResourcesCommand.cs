@@ -1,6 +1,7 @@
 namespace Application.Features.Colonies.Commands.TransferResources;
 
 using Application.Features.Colonies.Rules;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Core.CrossCuttingConcerns.Exception.Types;
@@ -18,7 +19,8 @@ public class TransferResourcesCommand : IRequest<TransferResourcesResponse>, ILo
     public class TransferResourcesCommandHandler(
         IColonyRepository colonyRepository,
         IColonyEventRepository colonyEventRepository,
-        ColonyBusinessRules colonyBusinessRules
+        ColonyBusinessRules colonyBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<TransferResourcesCommand, TransferResourcesResponse>
     {
         public async Task<TransferResourcesResponse> Handle(
@@ -153,6 +155,35 @@ public class TransferResourcesCommand : IRequest<TransferResourcesResponse>, ILo
                 message: $"{source.Name} kolonisinden {received:0} {unit} {trLabel} ikmal kargosu ulaştı.",
                 type: EventType.Success
             ));
+
+            var notifier = realtimeNotifier ?? NullColonyRealtimeNotifier.Instance;
+            await notifier.NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = source.Id,
+                    EventType = "ResourceTransfer",
+                    Title = $"Kargo Sevk Edildi → {target.Name}",
+                    Message = $"{amount:0} {unit} {trLabel} gönderildi (Lojistik: -{fee:0} ₺).",
+                    Severity = "info",
+                    Sol = source.Stats.Sol,
+                    InvalidatedDomains = ["colony", "colonies", "analytics", "events", "market", "scene"],
+                },
+                cancellationToken
+            );
+
+            await notifier.NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = target.Id,
+                    EventType = "ResourceTransfer",
+                    Title = $"Kargo Ulaştı ← {source.Name}",
+                    Message = $"{source.Name} kolonisinden +{received:0} {unit} {trLabel} ikmal kargosu alındı.",
+                    Severity = "success",
+                    Sol = target.Stats.Sol,
+                    InvalidatedDomains = ["colony", "colonies", "analytics", "events", "market", "scene"],
+                },
+                cancellationToken
+            );
 
             return new TransferResourcesResponse
             {

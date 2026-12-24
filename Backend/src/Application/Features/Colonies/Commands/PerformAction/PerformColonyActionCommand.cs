@@ -1,6 +1,7 @@
 namespace Application.Features.Colonies.Commands.PerformAction;
 
 using Application.Features.Colonies.Rules;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Domain.Entities;
@@ -20,7 +21,8 @@ public class PerformColonyActionCommand : IRequest<PerformColonyActionResponse>,
         IBuildingRepository buildingRepository,
         ITechnologyRepository technologyRepository,
         IColonyEventRepository colonyEventRepository,
-        ColonyBusinessRules colonyBusinessRules
+        ColonyBusinessRules colonyBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<PerformColonyActionCommand, PerformColonyActionResponse>
     {
         public async Task<PerformColonyActionResponse> Handle(
@@ -254,6 +256,21 @@ public class PerformColonyActionCommand : IRequest<PerformColonyActionResponse>,
             await colonyRepository.UpdateAsync(colony);
 
             response.Stats = stats;
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = colony.Id,
+                    EventType = "ColonyAction",
+                    Title = $"3D Üs Operasyonu ({request.ActionType})",
+                    Message = response.Message,
+                    Severity = "success",
+                    Sol = stats.Sol,
+                    InvalidatedDomains = ["colony", "colonies", "analytics", "buildings", "events", "research", "scene"],
+                },
+                cancellationToken
+            );
+
             return response;
         }
     }

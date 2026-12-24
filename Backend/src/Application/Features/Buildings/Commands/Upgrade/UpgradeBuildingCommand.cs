@@ -1,4 +1,5 @@
 using Application.Features.Buildings.Rules;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using AutoMapper;
 using Core.Application.Pipelines.Logging;
@@ -14,7 +15,8 @@ public class UpgradeBuildingCommand : IRequest<UpgradedBuildingResponse>, ILogga
     public class UpgradeBuildingCommandHandler(
         IBuildingRepository buildingRepository,
         IMapper mapper,
-        BuildingBusinessRules buildingBusinessRules
+        BuildingBusinessRules buildingBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<UpgradeBuildingCommand, UpgradedBuildingResponse>
     {
         public async Task<UpgradedBuildingResponse> Handle(
@@ -40,6 +42,19 @@ public class UpgradeBuildingCommand : IRequest<UpgradedBuildingResponse>, ILogga
                 building.PowerConsumption = (int)Math.Ceiling(building.PowerConsumption * 1.3);
 
             await buildingRepository.UpdateAsync(building);
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = building.ColonyId,
+                    EventType = "BuildingUpdated",
+                    Title = $"Bina Yükseltildi: {building.Name}",
+                    Message = $"{building.Name} Seviye {building.Level} düzeyine ulaştı.",
+                    Severity = "success",
+                    InvalidatedDomains = ["buildings", "colony", "colonies", "analytics", "scene"],
+                },
+                cancellationToken
+            );
 
             return mapper.Map<UpgradedBuildingResponse>(building);
         }

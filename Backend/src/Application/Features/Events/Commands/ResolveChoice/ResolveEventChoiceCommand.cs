@@ -2,6 +2,7 @@ namespace Application.Features.Events.Commands.ResolveChoice;
 
 using Application.Features.Colonies.Rules;
 using Application.Features.Events.Constants;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Core.CrossCuttingConcerns.Exception.Types;
@@ -30,7 +31,8 @@ public class ResolveEventChoiceCommand : IRequest<ResolveEventChoiceResponse>, I
         IColonyEventRepository colonyEventRepository,
         IColonyRepository colonyRepository,
         IColonistRepository colonistRepository,
-        ColonyBusinessRules colonyBusinessRules
+        ColonyBusinessRules colonyBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<ResolveEventChoiceCommand, ResolveEventChoiceResponse>
     {
         public async Task<ResolveEventChoiceResponse> Handle(
@@ -142,6 +144,20 @@ public class ResolveEventChoiceCommand : IRequest<ResolveEventChoiceResponse>, I
             await colonyEventRepository.UpdateAsync(ev);
             colony.LastActiveDate = DateTime.UtcNow;
             await colonyRepository.UpdateAsync(colony);
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = colony.Id,
+                    EventType = "CrisisResolved",
+                    Title = $"Kriz Kararı: {selected.Label}",
+                    Message = outcome,
+                    Severity = choice == "A" ? "success" : "info",
+                    Sol = colony.Stats.Sol,
+                    InvalidatedDomains = ["colony", "colonies", "colonists", "events", "analytics", "scene"],
+                },
+                cancellationToken
+            );
 
             return new ResolveEventChoiceResponse
             {

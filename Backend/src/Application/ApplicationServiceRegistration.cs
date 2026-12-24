@@ -4,11 +4,13 @@ using System.Reflection;
 using Application.Services;
 using Application.Services.BuildingService;
 using Application.Services.ColonistService;
+using Application.Services.Realtime;
 using Core.Application.Pipelines.Logging;
 using Core.Application.Pipelines.Validation;
 using Core.Application.Rules;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 public static class ApplicationServiceRegistration
 {
@@ -29,6 +31,7 @@ public static class ApplicationServiceRegistration
         services.AddScoped<IColonyService, ColonyManager>();
         services.AddScoped<IBuildingService, BuildingManager>();
         services.AddScoped<IColonistService, ColonistManager>();
+        services.TryAddSingleton<IColonyRealtimeNotifier, NullColonyRealtimeNotifier>();
 
         return services;
     }

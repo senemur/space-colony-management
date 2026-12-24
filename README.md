@@ -162,10 +162,10 @@ Frontend/
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend** | C#, .NET 10, ASP.NET Core Web API, MediatR (CQRS), FluentValidation, AutoMapper, Entity Framework Core, Serilog |
+| **Backend** | C#, .NET 10, ASP.NET Core Web API, SignalR (WebSockets), MediatR (CQRS), FluentValidation, AutoMapper, Entity Framework Core, Serilog |
 | **Database** | PostgreSQL 16 (Supabase / Docker) with automatic In-Memory fallback for zero-setup dev |
-| **Frontend** | Next.js 16.4 (App Router, Standalone Output), React 19, TypeScript 5, Three.js, TanStack Query v5, Axios, Tailwind CSS v4, Lucide React |
-| **Testing** | xUnit v3 (`67/67` passing tests), Microsoft Testing Platform, EF Core InMemory |
+| **Frontend** | Next.js 16.4 (App Router, Standalone Output), React 19, TypeScript 5, Three.js, `@microsoft/signalr`, TanStack Query v5, Axios, Tailwind CSS v4, Lucide React |
+| **Testing** | xUnit v3 (`72/72` passing tests), Microsoft Testing Platform, EF Core InMemory |
 | **DevOps** | Docker (Multi-Stage Builds), Docker Compose, GitHub Actions CI/CD |
 
 ---
@@ -187,3 +187,4 @@ Frontend/
 - [x] **Enhancement 2 — Strategy & Economy Depth:** Inter-colony transfers, dynamic Earth Cargo Market (`/trade`), choice-based crisis decisions, global Auto-Sol simulation clock.
 - [x] **Enhancement 3 — Analytics & Milestones:** 10-Sol SVG resource trend charts, per-Sol net balance cards, 8 server-verified claimable colony milestones (`67/67` tests).
 - [x] **Enhancement 4 — DevOps, Docker & CI/CD:** Multi-stage Backend/Frontend Dockerfiles, `docker-compose.yml` (Postgres + API + Web), `/health` endpoint, auto-migrate + sequence sync, GitHub Actions CI workflow.
+- [x] **Enhancement 5 — Real-Time SignalR Synchronization:** ASP.NET Core SignalR Hub (`/hubs/colony`), colony group subscriptions (`colony-{id}`), Clean Architecture `IColonyRealtimeNotifier`, live push events across Sol advances, inter-colony transfers, trades, crises, milestones, buildings & 3D actions, Frontend `RealtimeProvider` with smart TanStack Query invalidation, 3D scene refresh & live Navbar status stream (`72/72` tests).

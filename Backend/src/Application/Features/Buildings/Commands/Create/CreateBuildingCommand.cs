@@ -1,4 +1,5 @@
 using Application.Features.Buildings.Rules;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using AutoMapper;
 using Core.Application.Pipelines.Logging;
@@ -20,7 +21,8 @@ public class CreateBuildingCommand : IRequest<CreatedBuildingResponse>, ILoggabl
     public class CreateBuildingCommandHandler(
         IBuildingRepository buildingRepository,
         IMapper mapper,
-        BuildingBusinessRules buildingBusinessRules
+        BuildingBusinessRules buildingBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<CreateBuildingCommand, CreatedBuildingResponse>
     {
         public async Task<CreatedBuildingResponse> Handle(
@@ -42,6 +44,19 @@ public class CreateBuildingCommand : IRequest<CreatedBuildingResponse>, ILoggabl
             building.IsActive = true;
 
             await buildingRepository.AddAsync(building);
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = building.ColonyId,
+                    EventType = "BuildingUpdated",
+                    Title = $"Yeni Bina: {building.Name}",
+                    Message = $"{building.Name} (Sv.{building.Level}) kolonide inşa edildi.",
+                    Severity = "success",
+                    InvalidatedDomains = ["buildings", "colony", "colonies", "analytics", "scene"],
+                },
+                cancellationToken
+            );
 
             return mapper.Map<CreatedBuildingResponse>(building);
         }

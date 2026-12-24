@@ -1,6 +1,7 @@
 namespace Application.Features.Colonies.Commands.TradeWithEarth;
 
 using Application.Features.Colonies.Rules;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Core.CrossCuttingConcerns.Exception.Types;
@@ -80,7 +81,8 @@ public class TradeWithEarthCommand : IRequest<TradeWithEarthResponse>, ILoggable
     public class TradeWithEarthCommandHandler(
         IColonyRepository colonyRepository,
         IColonyEventRepository colonyEventRepository,
-        ColonyBusinessRules colonyBusinessRules
+        ColonyBusinessRules colonyBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<TradeWithEarthCommand, TradeWithEarthResponse>
     {
         public async Task<TradeWithEarthResponse> Handle(
@@ -182,6 +184,20 @@ public class TradeWithEarthCommand : IRequest<TradeWithEarthResponse>, ILoggable
                 effectType: isBuy ? EventEffectType.None : EventEffectType.CreditGrant,
                 effectValue: isBuy ? 0 : totalCredits
             ));
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = colony.Id,
+                    EventType = "EarthTrade",
+                    Title = isBuy ? $"Dünya İthalatı: {item.Label}" : $"Dünya İhracatı: {item.Label}",
+                    Message = summary,
+                    Severity = isBuy ? "info" : "success",
+                    Sol = colony.Stats.Sol,
+                    InvalidatedDomains = ["colony", "colonies", "analytics", "market", "events", "scene"],
+                },
+                cancellationToken
+            );
 
             return new TradeWithEarthResponse
             {

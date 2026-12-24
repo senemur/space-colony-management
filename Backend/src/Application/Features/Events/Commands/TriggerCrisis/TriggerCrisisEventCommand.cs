@@ -2,6 +2,7 @@ namespace Application.Features.Events.Commands.TriggerCrisis;
 
 using Application.Features.Colonies.Rules;
 using Application.Features.Events.Queries.GetEventsByColonyId;
+using Application.Services.Realtime;
 using Application.Services.Repositories;
 using Core.Application.Pipelines.Logging;
 using Domain.Entities;
@@ -15,7 +16,8 @@ public class TriggerCrisisEventCommand : IRequest<ColonyEventDto>, ILoggableRequ
     public class TriggerCrisisEventCommandHandler(
         IColonyRepository colonyRepository,
         IColonyEventRepository colonyEventRepository,
-        ColonyBusinessRules colonyBusinessRules
+        ColonyBusinessRules colonyBusinessRules,
+        IColonyRealtimeNotifier? realtimeNotifier = null
     ) : IRequestHandler<TriggerCrisisEventCommand, ColonyEventDto>
     {
         public async Task<ColonyEventDto> Handle(
@@ -71,6 +73,21 @@ public class TriggerCrisisEventCommand : IRequest<ColonyEventDto>, ILoggableRequ
 
             var chosen = crises[Random.Shared.Next(crises.Length)]();
             await colonyEventRepository.AddAsync(chosen);
+
+            await (realtimeNotifier ?? NullColonyRealtimeNotifier.Instance).NotifyColonyUpdatedAsync(
+                new ColonyRealtimeNotification
+                {
+                    ColonyId = colony!.Id,
+                    EventType = "CrisisTriggered",
+                    Title = $"ACİL KRİZ: {chosen.Title}",
+                    Message = chosen.Message,
+                    Severity = chosen.Type == EventType.Critical ? "error" : "warning",
+                    Sol = colony.Stats.Sol,
+                    InvalidatedDomains = ["events", "scene", "colony", "analytics"],
+                },
+                cancellationToken
+            );
+
             return ColonyEventDto.FromEntity(chosen);
         }
     }
