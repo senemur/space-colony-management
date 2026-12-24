@@ -5,6 +5,7 @@ import {
   HubConnection,
   HubConnectionBuilder,
   HubConnectionState,
+  ILogger,
   LogLevel,
 } from '@microsoft/signalr';
 import { useQueryClient } from '@tanstack/react-query';
@@ -40,6 +41,23 @@ function getColonyHubUrl(): string {
   const serverBase = apiBase.replace(/\/api\/?$/i, '');
   return `${serverBase}/hubs/colony`;
 }
+
+const signalRLogger: ILogger = {
+  log(logLevel: LogLevel, message: string) {
+    if (logLevel < LogLevel.Warning) return;
+    // Ignore benign teardown warnings during React StrictMode double-mount or page navigation
+    if (
+      message.includes('stopped during negotiation') ||
+      message.includes('before stop() was called') ||
+      message.includes('AbortError')
+    ) {
+      return;
+    }
+    if (logLevel >= LogLevel.Error) {
+      console.warn('[SignalR]', message);
+    }
+  },
+};
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
@@ -129,16 +147,19 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    let cancelled = false;
+    let startPromise: Promise<void> | null = null;
+
     const connection = new HubConnectionBuilder()
       .withUrl(getColonyHubUrl())
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-      .configureLogging(LogLevel.Warning)
+      .configureLogging(signalRLogger)
       .build();
 
     connectionRef.current = connection;
 
     connection.on('ColonyUpdated', (payload: ColonyRealtimeNotification) => {
-      if (!payload) return;
+      if (cancelled || !payload) return;
 
       invalidateDomains(payload.colonyId, payload.invalidatedDomains ?? []);
 
@@ -169,10 +190,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
 
     connection.onreconnecting(() => {
-      setStatus('reconnecting');
+      if (!cancelled) setStatus('reconnecting');
     });
 
     connection.onreconnected(async () => {
+      if (cancelled) return;
       setStatus('connected');
       joinedColonyIdRef.current = null;
       await joinGroupSafely(connection, activeColonyIdRef.current);
@@ -180,16 +202,37 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
 
     connection.onclose(() => {
-      setStatus('disconnected');
+      if (!cancelled) setStatus('disconnected');
       joinedColonyIdRef.current = null;
     });
 
-    startConnection(connection);
+    // Defer start slightly so React StrictMode's instant mount->unmount cycle
+    // cancels before SignalR begins HTTP negotiation.
+    const startTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      startPromise = startConnection(connection);
+    }, 50);
 
     return () => {
+      cancelled = true;
+      window.clearTimeout(startTimer);
       connection.off('ColonyUpdated');
-      connection.stop().catch(() => {});
-      connectionRef.current = null;
+
+      const stopSafely = () => {
+        if (connection.state !== HubConnectionState.Disconnected) {
+          connection.stop().catch(() => {});
+        }
+      };
+
+      if (startPromise) {
+        startPromise.finally(stopSafely);
+      } else {
+        stopSafely();
+      }
+
+      if (connectionRef.current === connection) {
+        connectionRef.current = null;
+      }
       joinedColonyIdRef.current = null;
     };
   }, [invalidateDomains, joinGroupSafely, startConnection]);
